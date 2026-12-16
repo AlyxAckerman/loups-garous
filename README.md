@@ -1,2 +1,3 @@
-# loups-garous
-Loups-Garous de Thiercelieux, en multijoueur
+# Loups-Garous de Thiercelieux
+
+Le jeu en ligne : https://alyxackerman.github.io/loups-garous/
