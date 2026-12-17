@@ -2915,7 +2915,7 @@ const LGJ_AURA = { voyante: 'lum', petitefille: 'neu', montreur: 'lum', renard: 
   sorciere: 'obs', corbeau: 'obs', bouc: 'obs', policier: 'neu', ninja: 'neu', soldat: 'obs', tracassin: 'neu', oracle: 'obs', prophetesse: 'lum' };
 const LGJ_AURA_NOM = { lum: 'lumineuse', neu: 'neutre', obs: 'obscure' }, LGJ_AURA_COUL = { lum: '#5ae8ff', neu: '#a0a4ae', obs: '#5a2a8a' };
 const LGJ_INFOS_IVRE = ['prophetesse', 'voyante', 'renard', 'detective', 'fouineuse', 'oracle', 'loupmystique', 'comedien', 'fousvoyants']; // les informations que l'alcool fausse
-const LGJ_COMEDIE = ['voyante', 'salvateur', 'renard', 'corbeau']; // pouvoirs que le Comédien peut jouer
+const LGJ_COMEDIE = ['voyante', 'salvateur', 'renard', 'corbeau', 'oracle', 'policier']; // pouvoirs que le Comédien peut jouer
 
 function lgjRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function lgjCompoAuto(n) { // composition conseillée pour n joueurs
@@ -2964,6 +2964,9 @@ function lgjVoyance(G, a, t) { // le rôle que voit la Voyante (faux si elle est
   return lgjFaux(G, 'v' + t, vrai, l.length ? l : [vrai]); }
 function lgjCatMystique(G, t) { const r = G.P[t].role; if (r === 'sorciere') return 'défensif et offensif'; const c = LGJ_ROLES[r].cat;
   return { info: 'à information', offensif: 'offensif', defensif: 'défensif', hybride: 'hybride', loup: 'loup-garou', solo: 'solitaire' }[c] || 'autre'; }
+function lgjLBPossible(G) { return (G.cfg.compo.loupblanc || 0) > 0 && !G.P.some(p => p.role === 'loupblanc' && !p.vivant && p.revele); } // un Loup blanc se cache peut-être dans la meute
+function lgjSoupconLB(G, b, x) { let s = (lgjHash(b, x, G.graine || 0) - .5) * 1.2; (G.votes || []).forEach(V => { const t = V.bulletins[x]; if (t >= 0 && t !== x && G.P[t] && lgjEstLoup(G, t)) s += 2.2; }); return s; } // il vote contre des loups : louche…
+function lgjNoctDernier(G, a) { const v = (G.visites || []).filter(x => x.par === a && x.nuit === G.nuit - 1).pop(); return v ? v.t : -1; } // le Noctambule ne revoit pas la même personne deux nuits de suite
 function lgjMystiqueCible(G, a) { const deja = ((G.mystique || {})[a] || []).map(r => r.t), l = lgjVivants(G).filter(x => x !== a && !lgjEstLoup(G, x)), neufs = l.filter(x => !deja.includes(x)), c = neufs.length ? neufs : l; return c.length ? c[(G.rnd() * c.length) | 0] : -1; } // un joueur au hasard
 function lgjLoupCache(G, i) { return lgjEstLoup(G, i) || G.P[i].role === 'amnesique'; } // un loup, même s'il ne le sait pas encore
 function lgjAstro(G, p, role) { return p.role === 'astronome' && p.astroRole === role && p.astroNuit === G.nuit; } // l'Astronome joue ce rôle cette nuit
@@ -3131,7 +3134,7 @@ function lgjSoupcons(G, b, prive = true) {
   G.morts.filter(m => m.cause === 'loups').forEach(m => accus.filter(a => a.par === m.i).forEach(a => add(a.t, .6, { k: 'victime', v: m.i })));
   // ceux qui ne parlent pas, ou qui n'accusent jamais personne
   if (G.jour > 0) lgjVivants(G).forEach(p => {
-    if (!G.dits.some(d => d.par === p && d.jour === G.jour) && G.debatAvance) add(p, .5, { k: 'calme' });
+    if (!G.dits.some(d => d.par === p && d.jour === G.jour) && G.debatAvance && !(G.absents && G.absents.has(p))) add(p, .5, { k: 'calme' });
     if (G.jour >= 2 && G.dits.filter(d => d.par === p).length >= 3 && !aAccuse[p]) add(p, .35, { k: 'passif' });
   });
   // un peu d'intuition (différente pour chacun)
@@ -3153,7 +3156,7 @@ function lgjSoupcons(G, b, prive = true) {
   }
   // compter : combien de loups restent, parmi combien de suspects ?
   if (!(prive && lgjCamp(G, b) !== 'village')) {
-    const total = ['loup', 'loupblanc', 'infect', 'grandmechant'].reduce((a, r) => a + (G.cfg.compo[r] || 0), 0), morts = G.P.filter(p => p.revele && !p.vivant && mechant(p.i)).length, K = total - morts;
+    const total = Object.keys(G.cfg.compo).filter(r => LGJ_ROLES[r] && LGJ_ROLES[r].camp !== 'village').reduce((a, r) => a + (G.cfg.compo[r] || 0), 0), morts = G.P.filter(p => p.revele && !p.vivant && mechant(p.i)).length, K = total - morts;
     const U = lgjVivants(G).filter(p => p !== b && s[p] > -15 && !(G.amoureux && prive && G.amoureux.includes(b) && G.amoureux.includes(p)));
     if (K > 0 && U.length) { const serre = U.length <= K + 1; U.forEach(p => add(p, serre ? 3.5 : 2 * K / U.length, serre ? { k: 'elimination', n: K, u: U.length } : null)); }
   }
@@ -3180,7 +3183,7 @@ function lgjBotNuit(G, etape, b, extra) {
   { const o = moi.ordres && moi.ordres.nuit, v = o ? o[etape] : undefined; // une consigne de son amour
     if (v !== undefined) { delete o[etape];
       if (etape === 'sorciere') { const def = lgjBotNuit(G, etape, b, extra); return { sauve: v.sauve || def.sauve, tue: v.tue >= 0 && G.P[v.tue].vivant ? v.tue : def.tue }; }
-      if (typeof v === 'number' && v >= 0 && G.P[v].vivant && !(etape === 'voyante' && v === b) && !(etape === 'loups' && lgjEstLoup(G, v)) && !(etape === 'salvateur' && v === G.salvDernier)) return v; } }
+      if (typeof v === 'number' && v >= 0 && G.P[v].vivant && !(etape === 'voyante' && v === b) && !(etape === 'loups' && lgjEstLoup(G, v) && !lgjLBPossible(G)) && !(etape === 'salvateur' && v === G.salvDernier)) return v; } }
   const sus = () => lgjSoupcons(G, b, lgjCamp(G, b) === 'village').s;
   switch (etape) {
     case 'voleur': { const [c0, c1] = G.centre, l0 = LGJ_LOUPS.includes(c0), l1 = LGJ_LOUPS.includes(c1);
@@ -3203,6 +3206,8 @@ function lgjBotNuit(G, etape, b, extra) {
     case 'renard': { const s = sus(); return lgjMax(lgjVivants(G), x => [x, ...lgjVoisins(G, x)].filter(y => y !== b).reduce((a, y) => a + Math.max(-5, Math.min(8, s[y])), 0) + G.rnd()); }
     case 'comedien': { if (!G.comedie.length || G.rnd() < .35) return null; const role = R(G.comedie); return { role, t: lgjBotNuit(G, role, b) }; }
     case 'loups': {
+      if (lgjLBPossible(G) && moi.role !== 'loupblanc') { const meute = lgjVivants(G).filter(x => x !== b && lgjEstLoup(G, x) && (G.delugeSexe === undefined || !!G.P[x].f === G.delugeSexe)), aTue = G.morts.some(m => m.cause === 'loupblanc');
+        if (meute.length >= 2) { const t = lgjMax(meute, x => lgjSoupconLB(G, b, x)); if (t >= 0 && (lgjSoupconLB(G, b, t) > 1.5 || aTue) && G.rnd() < (aTue ? .5 : .2)) return t; } }
       const ok = lgjVivants(G).filter(x => !lgjEstLoup(G, x) && (G.delugeSexe === undefined || !!G.P[x].f === G.delugeSexe));
       if (!ok.length) return -1;
       return lgjMax(ok, x => lgjMenaceLoups(G, x) - (lgjIntouchable(G, x) && G.attaques.some(a => a.t === x && !a.mort) ? 20 : 0)); }
@@ -3234,7 +3239,7 @@ function lgjBotNuit(G, etape, b, extra) {
     case 'detective': { const s = sus(), dispo = lgjDetDispo(G, b); if (dispo.length < 2) return null; const t = x => Math.abs(s[x]) < 1.5 ? 2 + G.rnd() : s[x] + G.rnd(); // le plus intrigant, comparé à quelqu'un dont il est sûr (ou à un autre suspect)
       const x1 = lgjMax(dispo.filter(x => !G.P[x].revele), t) ?? dispo[0]; const r2 = dispo.filter(x => x !== x1), x2 = lgjMax(r2, x => (G.P[x].revele ? 6 : 0) + Math.abs(s[x]) + G.rnd()); return [x1, x2]; }
     case 'fouineuse': { const s = sus(), deja = (G.fouine[b] || []).map(r => r.t); return lgjMax(viv.filter(x => !G.P[x].revele), x => s[x] + (deja.includes(x) ? -1 : 0) + G.rnd() * .8); }
-    case 'noctambule': { if (G.nuit === 1 && G.rnd() < .5) return -1; const s = sus(), t = lgjMax(viv, x => s[x] + G.rnd()); return t >= 0 && s[t] > .5 ? t : G.rnd() < .5 ? R(viv) : -1; }
+    case 'noctambule': { if (G.nuit === 1 && G.rnd() < .5) return -1; const der = lgjNoctDernier(G, b), vv = viv.filter(x => x !== der); if (!vv.length) return -1; const s = sus(), t = lgjMax(vv, x => s[x] + G.rnd()); return t >= 0 && s[t] > .5 ? t : G.rnd() < .5 ? R(vv) : -1; }
     case 'astronome': return lgjMax(viv, x => lgjMenaceLoups(G, x) + G.rnd() * 2);
     case 'policier': { if (lgjCamp(G, b) !== 'village') { const c = lgjCredibilite(G); return lgjMax(viv.filter(x => !lgjEstLoup(G, x)), x => c[x] + G.rnd()); } const s = sus(), t = lgjMax(viv, x => s[x]); return t >= 0 && s[t] > .8 ? t : -1; }
     case 'amnesique': { if (G.rnd() < .2) return -1; const s = sus(); return lgjMax(viv, x => lgjMenaceLoups(G, x) - Math.max(0, s[x]) * .8); }
@@ -3254,7 +3259,7 @@ function lgjBotNuit(G, etape, b, extra) {
     case 'dictateur': { if (lgjCamp(G, b) !== 'village' || G.nuit < 2) return false; const s = sus(), t = lgjMax(viv, x => s[x]); return t >= 0 && s[t] > 6 + moi.perso.mefiant * 2; }
     case 'coup': { const s = sus(); return lgjMax(viv.filter(x => lgjVotable(G, x)), x => s[x] + G.rnd() * .3); }
     case 'tracassin': { const pool = {}; Object.entries(G.cfg.compo).forEach(([r, k]) => { if (k > 0) pool[r] = k; }); pool.tracassin = (pool.tracassin || 1) - 1;
-      G.P.forEach(q => { if (!q.vivant && pool[q.role]) pool[q.role]--; });
+      G.P.forEach(q => { if (!q.vivant && pool[q.role]) pool[q.role]--; if (q.vivant && q.miracule) pool.villageois = (pool.villageois || 0) + 1; });
       const connu = viv.find(x => G.P[x].revele); if (connu !== undefined) return { t: connu, role: G.P[connu].role }; // un rôle dévoilé : coup sûr
       const cand = viv.filter(x => !G.P[x].revele); if (!cand.length) return null; const t = R(cand), s = sus();
       if (s[t] > 3 && pool.loup > 0) return { t, role: 'loup' };
@@ -3449,7 +3454,7 @@ async function lgjNuit(G, ctrl) {
   if (I.victime >= 0) {
     const v = I.victime;
     lgjVivants(G).forEach(x => { if (lgjPouvoir(G, x, 'sorciere') || (I.protege.includes(v) && lgjPouvoir(G, x, 'salvateur'))) (G.attaquesVues[x] = G.attaquesVues[x] || []).push(v); });
-    if (I.infecte && !I.protege.includes(v) && !lgjIntouchable(G, v)) { G.P[v].loup = true; G.P[v].infecte = true; G.infectUtilise = true; lgjNote(G, '🦠', `${G.P[v].nom} est infecté${lgjE(G, v)} : ${G.P[v].f ? 'elle' : 'il'} devient loup.`); lgjInfo(G, ctrl, 'infecte', { i: v }); }
+    if (I.infecte && !lgjEstLoup(G, v) && !I.protege.includes(v) && !lgjIntouchable(G, v)) { G.P[v].loup = true; G.P[v].infecte = true; G.infectUtilise = true; lgjNote(G, '🦠', `${G.P[v].nom} est infecté${lgjE(G, v)} : ${G.P[v].f ? 'elle' : 'il'} devient loup.`); lgjInfo(G, ctrl, 'infecte', { i: v }); }
     else if (!I.sauve) attaque(v, 'loups'); else lgjNote(G, '🧪', `${G.P[v].nom} est sauvé${lgjE(G, v)} par la Sorcière.`);
   }
   attaque(I.gml, 'loups');
@@ -3499,7 +3504,9 @@ function lgjAppliquer(G, e, acteurs, choix, pf, ctrl) {
       if (r === 'voyante' && t >= 0) G.vus[a][t] = lgjIvre(G, a) ? LGJ_ROLES[lgjVoyance(G, a, t)].camp !== 'village' : lgjCamp(G, t) !== 'village';
       if (r === 'salvateur' && t >= 0) I.protege.push(t);
       if (r === 'corbeau') G.corbeau = t;
-      if (r === 'renard' && t >= 0) { const groupe = [t, ...lgjVoisins(G, t)], loup = groupe.some(x => lgjEstLoup(G, x)) !== lgjIvre(G, a); G.flair[a].push({ groupe, loup }); }
+      if (r === 'renard' && t >= 0) { const groupe = [t, ...lgjVoisins(G, t)], loup = groupe.some(x => lgjEstLoup(G, x)) !== lgjIvre(G, a); G.flair[a].push({ groupe, loup }); lgjInfo(G, ctrl, 'renard', { i: a, groupe, loup, comedien: true }); }
+      if (r === 'oracle' && t >= 0 && t !== a && G.P[t].vivant) { const vrai = lgjAura(G, t), aura = lgjIvre(G, a) ? lgjFaux(G, 'o' + t, vrai, ['lum', 'neu', 'obs']) : vrai; G.oracle = G.oracle || {}; (G.oracle[a] = G.oracle[a] || []).push({ t, aura, nuit: G.nuit }); lgjInfo(G, ctrl, 'oracle', { i: a, t, aura }); }
+      if (r === 'policier' && t >= 0 && G.P[t].vivant) G.gardeAVue.add(t);
       lgjInfo(G, ctrl, 'comedien', { i: a, role: r, t }); } return;
     case 'loups': {
       const v = choix && choix.victime !== undefined ? choix.victime : choix; I.victime = v;
@@ -3522,7 +3529,7 @@ function lgjAppliquer(G, e, acteurs, choix, pf, ctrl) {
     case 'detective': if (Array.isArray(choix) && choix.length === 2 && choix[0] !== choix[1] && choix[0] !== a && choix[1] !== a && lgjDetDispo(G, a).includes(choix[0]) && lgjDetDispo(G, a).includes(choix[1])) { const meme = (lgjCampDet(G, choix[0]) === lgjCampDet(G, choix[1])) !== lgjIvre(G, a), c = meme ? G.detCouleur.meme : G.detCouleur.diff;
       (G.detect[a] = G.detect[a] || []).push({ x: choix[0], y: choix[1], c, nuit: G.nuit }); lgjInfo(G, ctrl, 'detective', { i: a, x: choix[0], y: choix[1], c }); } return;
     case 'fouineuse': if (choix >= 0 && G.P[choix].vivant) { const r = I.reveilles.has(choix) !== lgjIvre(G, a); (G.fouine[a] = G.fouine[a] || []).push({ t: choix, reveil: r, nuit: G.nuit }); lgjInfo(G, ctrl, 'fouineuse', { i: a, t: choix, reveil: r }); } return;
-    case 'noctambule': if (choix >= 0 && choix !== a && G.P[choix].vivant) { I.bloque = choix; G.visites.push({ par: a, t: choix, nuit: G.nuit }); lgjInfo(G, ctrl, 'noctambule', { i: choix, par: a }); } return;
+    case 'noctambule': if (choix >= 0 && choix !== a && G.P[choix].vivant && choix !== lgjNoctDernier(G, a)) { I.bloque = choix; G.visites.push({ par: a, t: choix, nuit: G.nuit }); lgjInfo(G, ctrl, 'noctambule', { i: choix, par: a }); } return;
     case 'astronome': moi.astroCible = choix >= 0 && choix !== a ? choix : -1; return;
     case 'policier': if (choix >= 0 && G.P[choix].vivant) G.gardeAVue.add(choix); return;
     case 'amnesique': if (choix >= 0 && choix !== a) I.amn = choix; return;
@@ -3680,7 +3687,7 @@ function lgjEvOk(G, id) {
     case 'influences': return dern >= 0;
     case 'somnambulisme': return !G.somnambule && viv.some(x => G.P[x].role === 'voyante');
     case 'ensevelissement': return !G.enseveli;
-    case 'miracule': return G.morts.some(m => m.cause === 'loups' && !G.P[m.i].vivant && !G.P[m.i].miracule);
+    case 'miracule': return G.morts.some(m => m.cause === 'loups' && !G.P[m.i].vivant && !G.P[m.i].miracule && !G.P[m.i].loup);
     case 'chatiment': return dern >= 0 && !G.P[dern].vivant && viv.length >= 3;
     case 'cauchemar': return dern >= 0 && viv.length >= 4;
     case 'cueillette': return viv.some(x => G.P[x].f) && viv.some(x => !G.P[x].f) && viv.length >= 4;
@@ -3704,7 +3711,7 @@ async function lgjEvenement(G, ctrl) {
   if (ev.id === 'influences') { const dern = G.morts[G.morts.length - 1].i;
     let p0 = G.P[dern].humain && ctrl.choisirPremier ? await ctrl.choisirPremier(dern, viv) : lgjMax(viv, x => G.rnd()); if (!viv.includes(p0)) p0 = viv[0];
     const n = G.P.length, ordre = []; for (let k = 0; k < n; k++) { const j = ((p0 - k) % n + n) % n; if (G.P[j].vivant) ordre.push(j); } G.ordreVote = ordre; d.ordre = ordre; d.par = dern; }
-  if (ev.id === 'miracule') { const m = [...G.morts].reverse().find(m => m.cause === 'loups' && !G.P[m.i].vivant && !G.P[m.i].miracule); d.i = m.i; d.ancien = G.P[m.i].role; }
+  if (ev.id === 'miracule') { const m = [...G.morts].reverse().find(m => m.cause === 'loups' && !G.P[m.i].vivant && !G.P[m.i].miracule && !G.P[m.i].loup); d.i = m.i; d.ancien = G.P[m.i].role; }
   lgjNote(G, ev.ico, `Événement : ${ev.nom}.${d.groupe ? ` Absents : ${d.groupe.map(x => G.P[x].nom).join(', ') || 'personne'}.` : ''}${d.ordre ? ` Ordre du vote : ${d.ordre.map(x => G.P[x].nom).join(' → ')}.` : ''}`);
   if (ctrl.evenement) await ctrl.evenement(ev, d);
   switch (ev.id) {
@@ -4023,11 +4030,15 @@ function lgjBotVote(G, b) {
     const pub = lgjSoupcons(G, b, false).s; const nv = lgjVivants(G).filter(x => G.P[x].peutVoter).length;
     const ami = viv.find(x => lgjEstLoup(G, x) && (tally[x] || 0) >= nv / 2 - .5);
     if (ami !== undefined && G.rnd() < .55) return ami; // sacrifier un complice condamné pour paraître honnête
+    const freres = cand.filter(x => lgjEstLoup(G, x));
+    if (lgjLBPossible(G) && freres.length) { const t = lgjMax(freres, x => lgjSoupconLB(G, b, x)); if (lgjSoupconLB(G, b, t) > 1.5 && G.rnd() < .6) return t; } // il vote contre des loups : c'est sûrement le Loup blanc
+    if (freres.length && viv.filter(x => lgjEstLoup(G, x)).length >= 2 && G.rnd() < .1) { const discret = freres.filter(x => !(tally[x] || 0)); if (discret.length) return discret[(G.rnd() * discret.length) | 0]; } // une voix contre un complice, pour se fondre dans le village
     cand = cand.filter(x => !lgjEstLoup(G, x));
     const tri = cand.slice().sort((x, y) => (pub[y] + (tally[y] || 0) * .7) - (pub[x] + (tally[x] || 0) * .7));
     if (tri.length > 1 && (tally[tri[0]] || 0) - (tally[tri[1]] || 0) >= 2 && G.rnd() < .35) return tri[1]; // ne pas voter tous pareil
     return lgjMax(cand, x => pub[x] + (tally[x] || 0) * .7 + G.rnd() * .6);
   }
+  if (me.role === 'loupblanc') { const pub = lgjSoupcons(G, b, false).s; return lgjMax(cand, x => pub[x] + (tally[x] || 0) * .8 + (lgjEstLoup(G, x) ? 2.5 : 0) + G.rnd() * .6); }
   if (lgjCamp(G, b) === 'solo') { const pub = lgjSoupcons(G, b, false).s; return lgjMax(cand, x => pub[x] + (tally[x] || 0) * .8 + G.rnd() * .6); }
   const { s } = lgjSoupcons(G, b, true);
   // parmi ses suspects les plus sérieux, se rallier à celui qui a déjà des voix (pour ne pas disperser le village)
@@ -4279,7 +4290,7 @@ function lgjComprendre(G, txt, moi) {
   if (claim) {
     const role = claim[0], res = [];
     out.cites.forEach(c => { const n = lgjNorm(G.P[c].nom).split(' ')[0].slice(0, 5), k = t.indexOf(' ' + n), apres = t.slice(k, k + 60);
-      if (/loup/.test(apres)) res.push({ t: c, loup: true }); else if (/(innocent|gentil|villageois|clean|pas loup)/.test(apres)) res.push({ t: c, loup: false }); });
+      if (/(loup|pyromane|assassin|flute|flutiste|rival|tracassin|solitaire|solo|mechant)/.test(apres)) res.push({ t: c, loup: true }); else if (/(innocent|gentil|villageois|clean|pas loup)/.test(apres)) res.push({ t: c, loup: false }); });
     out.dits.push({ type: 'role', role, res: res.length ? res : undefined });
     return out;
   }
@@ -4654,7 +4665,7 @@ function lgjEcranPartie() {
     ch.onscroll = () => { if (ch.scrollHeight - ch.scrollTop - ch.clientHeight < 60) nv.style.display = 'none'; }; }
   c.querySelector('#lgjCanal').onclick = () => { const P_ = LGJ.partie; if (!P_) return; P_.canal = P_.canal === 'couple' ? 'tous' : 'couple'; lgjMajCanal(); };
   const cv = c.querySelector('#lgjCv');
-  const pos = e => { const r = cv.getBoundingClientRect(), k = Math.min(r.width / cv.width, r.height / cv.height), ox = (r.width - cv.width * k) / 2, oy = (r.height - cv.height * k) / 2; return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k]; };
+  const pos = e => { const W = cv.lw || cv.width, H = cv.lh || cv.height, r = cv.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2; return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k]; };
   cv.onmousemove = e => { const P_ = LGJ.partie; if (P_) { P_.hover = lgjJoueurSous(...pos(e)); P_.souris = [e.clientX, e.clientY]; lgjInfobulle(); } };
   cv.onmouseleave = () => { const P_ = LGJ.partie; if (P_) { P_.hover = -1; lgjInfobulle(); } };
   cv.onclick = e => { const P_ = LGJ.partie; if (!P_) return; const i = lgjJoueurSous(...pos(e)); if (i >= 0 && P_.action && P_.action.clic) P_.action.clic(i); };
@@ -4755,6 +4766,7 @@ function lgjAmourSalue(a) { // le premier mot de son amour (agent), en privé
 }
 function lgjCoupleEcrit(txt) {
   const P_ = LGJ.partie, G = P_.G, h = lgjHumain(G), a = lgjMonAmour(G); if (a < 0) return;
+  if ((!P_.nuit && G.absents && G.absents.has(h)) || (P_.nuit && G.absentsNuit && G.absentsNuit.has(h))) { lgjMsg('', 'Tu es absent : personne ne t\'entend.', 'prive'); return; }
   lgjMsg(h, txt, 'couple');
   if (G.P[a].humain) return;
   const out = lgjComprendre(G, txt, h), t = lgjNorm(txt), { s, why } = lgjSoupcons(G, a, lgjCamp(G, a) === 'village');
@@ -4972,7 +4984,7 @@ function lgjBanc(x, px_, py, nuit) { // la bûche où chaque joueur est assis
   x.fillStyle = nuit ? '#4a3420' : '#c8a070'; x.fillRect(Math.round(px_ - 24), Math.round(py + 2), 4, 10); x.fillRect(Math.round(px_ + 20), Math.round(py + 2), 4, 10); }
 function lgjBoucle() {
   const P_ = LGJ.partie; const cv = document.getElementById('lgjCv'); if (!P_ || !cv || LGJ.ecran !== 'partie') return;
-  const G = P_.G, x = cv.getContext('2d'), nuit = P_.nuit, now = lgjMaintenant();
+  const G = lgaMasqueVue(P_), x = lgaNet(cv, 680, 620), nuit = P_.nuit, now = lgjMaintenant();
   x.imageSmoothingEnabled = false;
   x.drawImage(lgjDecor(nuit), 0, 0); lgjDecorVie(x, nuit, now); lgjHommage(x, P_, now); lgjDecorAnime(x, nuit, now);
   x.textAlign = 'center'; x.font = 'bold 15px monospace'; { const tx = nuit ? `Nuit ${G.nuit}` : G.jour ? `Jour ${G.jour}` : ''; x.fillStyle = 'rgba(0,0,0,.6)'; x.fillText(tx, 341, 381); x.fillStyle = nuit ? '#9ac0ff' : '#ffe27a'; x.fillText(tx, 340, 380); }
@@ -5004,11 +5016,11 @@ function lgjBoucle() {
       if (p.vivant && G.gardeAVue.has(p.i) && (!nuit || P_.voirRoles)) badge('👮 NE VOTE PAS', '#2a5ad8'); // le Policier (annoncé au matin)
       if (p.vivant && G.corbeau === p.i && (!nuit || P_.voirRoles)) badge('🪶 +2 VOIX', '#7a3ac8'); } // le Corbeau (annoncé au matin)
     const hm = h >= 0 ? G.P[h] : null;
-    if (G.charmes.has(p.i) && (P_.voirRoles || (hm && (hm.role === 'flute' || G.charmes.has(h))))) { x.font = '13px monospace'; x.fillText('🪈', px - 28, py + 2); }
+    if (G.charmes.has(p.i) && (P_.voirRoles || (hm && (hm.role === 'flute' || p.i === h)))) { x.font = '13px monospace'; x.fillText('🪈', px - 28, py + 2); }
     if (G.essence.has(p.i) && p.vivant && (P_.voirRoles || (hm && (hm.role === 'pyromane' || p.i === h)))) { x.font = '13px monospace'; x.fillText('🔥', px + 30, py + 14); }
     { const det = hm && G.detect[h] ? G.detect[h] : P_.voirRoles ? Object.values(G.detect).flat() : []; const r = det.find(r => r.x === p.i || r.y === p.i); // pastille du Détective
       if (r) { x.fillStyle = r.c === 'bleu' ? '#3a8aff' : '#ffd23a'; x.strokeStyle = '#000'; x.lineWidth = 2; x.beginPath(); x.arc(px - 30, py - 14, 7, 0, 7); x.fill(); x.stroke(); } }
-    { const or = hm && (G.oracle || {})[h] ? G.oracle[h] : P_.voirRoles ? Object.values(G.oracle || {}).flat() : []; const r = or.filter(r => r.t === p.i).pop(); // l'aura vue par l'Oracle
+    { const or = hm && hm.vivant && !P_.voirRoles && (G.oracle || {})[h] ? G.oracle[h] : []; const r = or.filter(r => r.t === p.i).pop(); // l'aura vue par l'Oracle
       if (r) { x.fillStyle = LGJ_AURA_COUL[r.aura]; x.strokeStyle = r.aura === 'obs' ? '#d8c8ff' : '#000'; x.lineWidth = 2; x.beginPath(); x.arc(px + 30, py - 14, 7, 0, 7); x.fill(); x.stroke(); } }
     if (tally[p.i]) { x.fillStyle = '#d63b3b'; x.beginPath(); x.arc(px + 24, py - 6, 11, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 13px monospace'; x.fillText(tally[p.i], px + 24, py - 2); }
   });
@@ -5041,7 +5053,7 @@ function lgjCarte() {
   if (moi.role === 'comedien') plus.push(`Rôles restants : ${G.comedie.map(r => LGJ_ROLES[r].ico + ' ' + LGJ_ROLES[r].nom).join(', ') || 'aucun'}`);
   if (moi.role === 'chienloup' && moi.choixChien) plus.push(moi.loup ? 'Tu as choisi le camp des loups.' : 'Tu as choisi le camp du village.');
   if (moi.infecte) plus.push('☣️ Tu as été infecté : tu es loup-garou (tu gardes ton pouvoir).');
-  if (moi.role === 'flute' || G.charmes.has(h)) plus.push(`🪈 Charmés : ${[...G.charmes].map(nm).join(', ') || 'personne'}`);
+  if (moi.role === 'flute') plus.push(`🪈 Charmés : ${[...G.charmes].map(nm).join(', ') || 'personne'}`); else if (G.charmes.has(h)) plus.push('🪈 Tu es charmé par le Joueur de flûte.');
   if (moi.role === 'pyromane') plus.push(`🔥 Aspergés : ${[...G.essence].filter(x => G.P[x].vivant).map(nm).join(', ') || 'personne'}`);
   else if (G.essence.has(h)) plus.push('🔥 Tu es aspergé d\'essence…');
   if (moi.role === 'renard' && moi.renardPerdu) plus.push('Tu as perdu ton flair.');
@@ -5066,9 +5078,9 @@ function lgjCarte() {
 function lgjMsg(par, txt, genre = '') { // genre : '' (joueur), 'meneur', 'prive', 'loups', 'vote'
   const P_ = LGJ.partie, el = document.getElementById('lgjChat'); if (!P_ || !el) return; const G = P_.G;
   const d = document.createElement('div');
-  d.style.cssText = 'margin:6px 0;padding:7px 10px;border-radius:3px;' + (genre === 'meneur' ? 'color:#ffe9a0;background:#232014;border-left:4px solid #c8a040' : genre === 'prive' ? 'color:#e2d4ff;background:#221a34;border-left:4px solid #8a5ac8' : genre === 'loups' ? 'color:#ffd6d6;background:#2e1818;border-left:4px solid #c83a3a' : genre === 'couple' ? 'color:#ffe0f2;background:#2e1828;border-left:4px solid #e86ab8' : genre === 'vote' ? 'color:#a8b0c8;font-size:13px;margin:2px 0;padding:2px 10px' : 'color:#f2f4fa;background:#181d2b');
-  if (typeof par === 'number' && par >= 0) { const p = G.P[par], col = p.humain ? '#ff7a6a' : couleur(AG[p.id] || p.pal) || '#8ad8ff'; if (genre !== 'couple') d.style.borderLeft = '4px solid ' + col;
-    d.innerHTML = `<div style="font-weight:bold;color:${col};font-size:13px;margin-bottom:2px">${esc(p.nom)}${par === lgjHumain(G) ? ' (toi)' : ''}${genre === 'loups' ? ' · 🐺 entre loups' : genre === 'couple' ? ' · 💘 en privé' : ''}</div><div>${esc(txt)}</div>`; P_.parle[par] = lgjMaintenant(); }
+  d.style.cssText = 'margin:6px 0;padding:7px 10px;border-radius:3px;' + (genre === 'meneur' ? 'color:#ffe9a0;background:#232014;border-left:4px solid #c8a040' : genre === 'prive' ? 'color:#e2d4ff;background:#221a34;border-left:4px solid #8a5ac8' : genre === 'loups' ? 'color:#ffd6d6;background:#2e1818;border-left:4px solid #c83a3a' : genre === 'couple' ? 'color:#ffe0f2;background:#2e1828;border-left:4px solid #e86ab8' : genre === 'morts' ? 'color:#b4b8c6;background:#1d1f27;border-left:4px solid #6a6e7e;font-style:italic' : genre === 'vote' ? 'color:#a8b0c8;font-size:13px;margin:2px 0;padding:2px 10px' : 'color:#f2f4fa;background:#181d2b');
+  if (typeof par === 'number' && par >= 0) { const p = G.P[par], col = lgaCouleurChat(G, par); if (genre !== 'couple' && genre !== 'morts') d.style.borderLeft = '4px solid ' + col; if (genre === 'morts') d.style.opacity = '.82';
+    d.innerHTML = `<div style="font-weight:bold;color:${col};font-size:13px;margin-bottom:2px">${esc(p.nom)}${par === lgjHumain(G) ? ' (toi)' : ''}${genre === 'loups' ? ' · 🐺 entre loups' : genre === 'couple' ? ' · 💘 en privé' : genre === 'morts' ? ' · 🕯️ chat des morts' : ''}</div><div>${esc(txt)}</div>`; P_.parle[par] = lgjMaintenant(); }
   else d.innerHTML = (genre === 'meneur' ? '🎙️ ' : genre === 'prive' ? '🔒 ' : '') + esc(txt);
   const enBas = el.scrollHeight - el.scrollTop - el.clientHeight < 60; // on ne force pas le défilement si tu es remonté lire
   el.appendChild(d); while (el.children.length > 400) el.firstChild.remove();
@@ -5104,7 +5116,7 @@ function lgjCtrlEcran(G) {
   const P_ = LGJ.partie; P_.dernier = {}; P_.file = []; P_.bulletins = null;
   const C = LGJ_CFG, h = lgjHumain(G);
   const nomR = r => LGJ_ROLES[r].nom, nm = i => i >= 0 && G.P[i] ? G.P[i].nom : 'personne';
-  const humainVivant = () => h >= 0 && G.P[h].vivant;
+  const humainVivant = () => h >= 0 && G.P[h].vivant && !(G.absents && G.absents.has(h));
   const roleAnnonce = i => `${LGJ_ROLES[G.P[i].role].ico} ${lgjRoleTxt(G, i)}`;
   const voyance = (a, i) => { if (!lgjIvre(G, a)) return roleAnnonce(i); const r = lgjVoyance(G, a, i); return `${LGJ_ROLES[r].ico} ${nomR(r)}`; };
   const ecrireSpect = t => { if (lgjSpect()) lgjMsg('', t, 'prive'); };
@@ -5237,7 +5249,7 @@ function lgjCtrlEcran(G) {
         case 'renard': choix = await cliquer(T, '<b style="color:#e8a030">🦊 Clique sur un joueur : tu flaires lui et ses deux voisins</b>', vivant); if (choix === undefined) choix = -1; break;
         case 'comedien': { const r = await boutons(T, '<b style="color:#e8c040">🎭 Quel rôle joues-tu cette nuit ?</b>', [...G.comedie.map(x => [`${LGJ_ROLES[x].ico} ${nomR(x)}`, x, '#e8c040']), ['Aucun', null]]);
           if (!r) { choix = null; break; }
-          const t = await cliquer(T, `<b style="color:#e8c040">🎭 ${LGJ_ROLES[r].ico} ${nomR(r)} : clique sur un joueur</b>`, r === 'voyante' || r === 'corbeau' ? autre : vivant, r === 'corbeau' ? [['lgjNon', 'Personne', -1]] : []);
+          const t = await cliquer(T, `<b style="color:#e8c040">🎭 ${LGJ_ROLES[r].ico} ${nomR(r)} : clique sur un joueur</b>`, ['voyante', 'corbeau', 'oracle', 'policier'].includes(r) ? autre : vivant, ['corbeau', 'policier'].includes(r) ? [['lgjNon', 'Personne', -1]] : []);
           choix = { role: r, t: t === undefined ? -1 : t };
           if (r === 'voyante' && choix.t >= 0) lgjMsg('', `🔮 ${nm(choix.t)} est… ${voyance(humain, choix.t)} !`, 'prive'); break; }
         case 'loups': {
@@ -5245,7 +5257,7 @@ function lgjCtrlEcran(G) {
           const monInfect = lgjPouvoir(G, humain, 'infect') && !G.infectUtilise, infBot = acteurs.find(x => x !== humain && lgjPouvoir(G, x, 'infect'));
           let infecte = false, v, fait = false;
           const maj = () => lgjAction(`<b style="color:#ff8a8a">🐺 Clique sur la victime de cette nuit${G.delugeSexe !== undefined ? (G.delugeSexe ? ' (dans l\'église)' : ' (dans l\'auberge)') : ''}</b> <span style="font-size:11px;color:#9aa4c0">(tu peux en parler avec tes complices dans le chat)</span>${monInfect ? '<br>' + btn('lgjInf', infecte ? '☣️ Infecter : OUI' : '☣️ Infecter au lieu de tuer ?', infecte ? '#9ae8a8' : '#3a3e52', infecte ? '#0a1a10' : '#fff') : ''}`,
-            { peut: i => vivant(i) && !lgjEstLoup(G, i) && (G.delugeSexe === undefined || !!G.P[i].f === G.delugeSexe), clic: i => { if (!vivant(i) || lgjEstLoup(G, i) || (G.delugeSexe !== undefined && !!G.P[i].f !== G.delugeSexe)) return; v = i; fait = true; bots.forEach((b, k) => setTimeout(() => { if (LGJ.partie === P_ && !P_.stop) lgjMsg(b, lgjPioche(G, [`D'accord pour ${nm(i)}.`, `Va pour ${nm(i)}.`, `OK, ${nm(i)}.`]), 'loups'); }, 500 + k * 700)); lgjAction('<span style="color:#9ac8ff">✔ C\'est noté.</span>'); }, boutons: [['lgjInf', () => { infecte = !infecte; maj(); }]] });
+            { peut: i => vivant(i) && i !== humain && (!lgjEstLoup(G, i) || lgjLBPossible(G)) && (G.delugeSexe === undefined || !!G.P[i].f === G.delugeSexe), clic: i => { if (!vivant(i) || i === humain || (lgjEstLoup(G, i) && !lgjLBPossible(G)) || (G.delugeSexe !== undefined && !!G.P[i].f !== G.delugeSexe)) return; v = i; fait = true; bots.forEach((b, k) => setTimeout(() => { if (LGJ.partie === P_ && !P_.stop) lgjMsg(b, lgjPioche(G, [`D'accord pour ${nm(i)}.`, `Va pour ${nm(i)}.`, `OK, ${nm(i)}.`]), 'loups'); }, 500 + k * 700)); lgjAction('<span style="color:#9ac8ff">✔ C\'est noté.</span>'); }, boutons: [['lgjInf', () => { infecte = !infecte; maj(); }]] });
           maj(); P_.nuitLoups = { bots, propo };
           if (bots.length && propo >= 0) setTimeout(() => { if (LGJ.partie === P_ && !P_.stop && !fait) lgjMsg(bots[0], lgjPioche(G, [`Je propose ${nm(propo)}, ${lgjMenaceLoups(G, propo) > 5 ? (G.P[propo].f ? 'elle' : 'il') + ' nous menace trop' : 'personne ne ' + (G.P[propo].f ? 'la' : 'le') + ' soupçonnera'}.`, `Et si on mangeait ${nm(propo)} ?`, `${nm(propo)} me paraît une bonne cible.`]), 'loups'); }, 1500);
           if (bots.length >= 2) setTimeout(() => { if (LGJ.partie !== P_ || P_.stop || fait) return; const b2 = bots[1], autre = lgjMax(lgjVivants(G).filter(x => !lgjEstLoup(G, x) && x !== propo && x !== humain), x => lgjMenaceLoups(G, x));
@@ -5276,7 +5288,7 @@ function lgjCtrlEcran(G) {
         case 'detective': { const l = await plusieurs(T, `<b style="color:#9ad8ff">🕵️ Clique sur 2 joueurs à comparer (pas toi, ni un joueur déjà désigné)</b> <span style="font-size:11px">Les rôles solitaires (sauf le Loup blanc) comptent comme villageois.</span> <span style="font-size:11px">${(G.detect[humain] || []).length ? 'Tes résultats : ' + G.detect[humain].map(r => `${nm(r.x)}+${nm(r.y)} → ${r.c}`).join(', ') : 'Tu ne sais pas encore si bleu veut dire « même camp » ou « camps différents ».'}</span>`, 2, x => lgjDetDispo(G, humain).includes(x), sel => sel.length === 2 ? 'Comparer' : '…');
           choix = l && l.length === 2 ? l : null; break; }
         case 'fouineuse': choix = await cliquer(T, '<b style="color:#e8c87a">👀 Clique sur le joueur chez qui tu vas fouiner</b> <span style="font-size:11px">(tu sauras s\'il s\'est réveillé cette nuit)</span>', autre); if (choix === undefined) choix = -1; break;
-        case 'noctambule': choix = await cliquer(T, '<b style="color:#c8a8ff">🌃 Clique sur le joueur à qui tu rends visite</b> <span style="font-size:11px">(il n\'aura pas de pouvoir cette nuit, mais saura que tu es le Noctambule)</span>', autre, [['lgjNon', 'Rester chez moi', -1]]); if (choix === undefined) choix = -1; break;
+        case 'noctambule': { const der = lgjNoctDernier(G, humain); choix = await cliquer(T, `<b style="color:#c8a8ff">🌃 Clique sur le joueur à qui tu rends visite</b> <span style="font-size:11px">(il n'aura pas de pouvoir cette nuit, mais saura que tu es le Noctambule${der >= 0 ? ` ; pas ${esc(nm(der))}, visité${lgjE(G, der)} la nuit dernière` : ''})</span>`, i => autre(i) && i !== der, [['lgjNon', 'Rester chez moi', -1]]); if (choix === undefined) choix = -1; break; }
         case 'astronome': choix = await cliquer(T, '<b style="color:#9ac8ff">🔭 Clique sur le joueur qui, selon toi, va mourir cette nuit</b> <span style="font-size:11px">(si c\'est un rôle du village, tu joueras son rôle la nuit prochaine)</span>', autre); if (choix === undefined) choix = -1; break;
         case 'policier': choix = await cliquer(T, '<b style="color:#6aa8ff">👮 Clique sur le joueur qui ne pourra pas voter demain</b>', autre, [['lgjNon', 'Personne', -1]]); if (choix === undefined) choix = -1; break;
         case 'amnesique': choix = await cliquer(T, '<b style="color:#ff8a8a">🌫️ Tu te réveilles seul : clique sur le joueur à dévorer</b> <span style="font-size:11px">(attention : tu ne sais pas qui sont les loups !)</span>', autre, [['lgjNon', 'Personne', -1]]); if (choix === undefined) choix = -1; break;
@@ -5289,7 +5301,7 @@ function lgjCtrlEcran(G) {
         case 'oracle': choix = await cliquer(T, '<b style="color:#5ae8ff">🧿 Clique sur le joueur dont tu veux voir l\'aura</b> <span style="font-size:11px">(lumineuse, neutre ou obscure : l\'aide-mémoire 📖 donne l\'aura de chaque rôle)</span>', autre); if (choix === undefined) choix = -1; break;
         case 'loupmystique': lgjAction('<span style="color:#b08aff">🌌 Un loup est mort… les esprits te soufflent quelque chose.</span>'); await lgjAttendre(1500); choix = lgjMystiqueCible(G, humain); break;
         case 'dictateur': choix = await boutons(T, '<b style="color:#e8b060">🪖 Fais-tu ton coup d\'État demain ?</b> <span style="font-size:11px">(une seule fois : pas de vote, tu désignes seul qui meurt. Si c\'est un ennemi du village, tu deviens maire mais perds ton pouvoir ; sinon, tu mourras le lendemain matin)</span>', [['🪖 Coup d\'État !', true, '#e8b060'], ['Pas cette nuit', false]]); choix = choix === true; break;
-        case 'tracassin': { const roles = LGJ_ORDRE.filter(r => G.cfg.compo[r] > 0 && r !== 'tracassin');
+        case 'tracassin': { const roles = LGJ_ORDRE.filter(r => (G.cfg.compo[r] > 0 || (r === 'villageois' && G.P.some(q => q.miracule && q.vivant))) && r !== 'tracassin'); // un Miraculé est devenu simple villageois
           const t = await cliquer(T, '<b style="color:#c8a0ff">🪄 Clique sur le joueur dont tu veux deviner le rôle</b> <span style="font-size:11px">(si tu as juste, il meurt ; sinon, il pourra essayer de te démasquer)</span>', autre, [['lgjNon', 'Personne cette nuit', -1]]);
           if (t === undefined || t < 0) { choix = null; break; }
           const r = await boutons(T, `<b style="color:#c8a0ff">🪄 Quel est le rôle de ${esc(nm(t))} ?</b>`, roles.map(x => [`${LGJ_ROLES[x].ico} ${nomR(x)}`, x, '#c8a0ff']));
@@ -5314,7 +5326,7 @@ function lgjCtrlEcran(G) {
         case 'gardienSeul': prive(i, `😇 Ton protégé ${nm(d.protege)} est mort. Tu deviens simple villageois.`); break;
         case 'dechuActif': prive(i, `😈 Ta cible ${nm(d.cible)} est morte ! Les loups ne peuvent plus te tuer, et tu peux tuer quelqu'un chaque nuit.`); ecrireSpect(`😈 L'Ange déchu (${nm(i)}) a eu sa cible : il passe à l'attaque.`); break;
         case 'dechuRate': prive(i, '😇 Ta cible a survécu aux 3 premiers jours. Tu redeviens simple villageois.'); break;
-        case 'renard': prive(i, d.loup ? `🦊 Ton flair ne te trompe pas : il y a au moins un loup parmi ${d.groupe.map(nm).join(', ')}.` : `🦊 Aucun loup parmi ${d.groupe.map(nm).join(', ')}… tu perds ton flair.`); break;
+        case 'renard': prive(i, d.loup ? `🦊 Ton flair ne te trompe pas : il y a au moins un loup parmi ${d.groupe.map(nm).join(', ')}.` : `🦊 Aucun loup parmi ${d.groupe.map(nm).join(', ')}${d.comedien ? '.' : '… tu perds ton flair.'}`); break;
         case 'essence': if (G.P[i].role !== 'pyromane') prive(i, '🔥 Tu as été aspergé d\'essence par le Pyromane…'); break;
         case 'detective': prive(i, `🕵️ ${nm(d.x)} et ${nm(d.y)} : ${d.c === 'bleu' ? '🔵 BLEU' : '🟡 JAUNE'}. (Bleu et jaune veulent dire « même camp » ou « camps différents »… à toi de deviner lequel.)`); break;
         case 'fouineuse': prive(i, d.reveil ? `👀 ${nm(d.t)} s'est réveillé${lgjE(G, d.t)} cette nuit !` : `👀 ${nm(d.t)} n'a pas bougé de la nuit.`); break;
@@ -5334,13 +5346,13 @@ function lgjCtrlEcran(G) {
         case 'prophetie': prive(i, d.l.length ? `🌠 Ont changé d'aura au cours des 2 dernières nuits : ${d.l.map(nm).join(', ')}.` : '🌠 Personne n\'a changé d\'aura au cours des 2 dernières nuits.'); break;
         case 'alcoolo': prive(i, `🍺 Tu as fait boire ${nm(d.t)} : s'il devait apprendre quelque chose cette nuit, ce sera faux.`); break;
         case 'oracle': prive(i, `🧿 L'aura de ${nm(d.t)} est ${d.aura === 'lum' ? '🔵 LUMINEUSE' : d.aura === 'obs' ? '🟣 OBSCURE' : '⚪ NEUTRE'}.`); break;
-        case 'mystique': prive(i, `🌌 Les esprits te soufflent la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`); if (h >= 0 && h !== i && lgjEstLoup(G, h) && G.P[h].vivant) lgjMsg('', `🌌 Le Loup mystique a appris la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`, 'loups'); break;
+        case 'mystique': prive(i, `🌌 Les esprits te soufflent la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`); break;
         case 'coupPrevu': prive(i, '🪖 C\'est décidé : demain, pas de vote. Tu te révéleras et tu désigneras toi-même qui sera exécuté.'); break;
         case 'tracassin': prive(i, d.ok ? `🪄 Bien deviné : ${nm(d.t)} est bien ${nomR(d.role)} ! ${G.P[d.t].f ? 'Elle' : 'Il'} mourra au lever du jour.` : `🪄 Raté : ${nm(d.t)} n'est pas ${nomR(d.role)}… ${G.P[d.t].f ? 'Elle' : 'Il'} va essayer de te démasquer.`); break;
         case 'riposte': prive(i, d.ok ? `🪄 Bien vu ! ${nm(d.t)} est le Nain Tracassin : ${G.P[d.t].f ? 'elle' : 'il'} mourra au lever du jour.` : `🪄 ${nm(d.t)} n'est pas le Nain Tracassin…`); prive(d.par, d.ok ? `🪄 ${nm(i)} t'a démasqué… tu mourras au lever du jour !` : `🪄 Ouf : ${nm(i)} t'a cherché, mais ${G.P[i].f ? 'elle' : 'il'} a accusé ${nm(d.t)}.`); break;
         case 'potion': prive(i, `🌿 Grâce à la cueillette, tu reçois une potion de ${d.t} en plus !`); break;
         case 'devie': prive(i, `💔 Ton couple était attaqué : tu as dévié l'attaque vers ${nm(d.t)} !`); break;
-        case 'charme': d.nouveaux.forEach(x => prive(x, `🪈 Le Joueur de flûte t'a charmé. Les charmés : ${[...G.charmes].map(nm).join(', ')}.`)); if (h >= 0 && G.charmes.has(h) && !d.nouveaux.includes(h)) lgjMsg('', `🪈 Nouveaux charmés : ${d.nouveaux.map(nm).join(', ')}.`, 'prive'); break;
+        case 'charme': d.nouveaux.forEach(x => prive(x, '🪈 Le Joueur de flûte t\'a charmé.')); break;
       }
     },
     async finNuit(morts) {
@@ -5630,7 +5642,7 @@ function lgjAlyxEcrit(txt) {
   if (G.fin) { lgjMsg('', txt, 'vote'); return; }
   if (h < 0) { lgjMsg('', `(spectateur) ${txt}`, 'vote'); lgjMsg('', 'Les agents ne t\'entendent pas : tu regardes la partie.', 'prive'); return; }
   if (!G.P[h].vivant) { lgjMsg('', 'Les morts ne parlent pas… (mais tu peux tout regarder !)', 'prive'); return; }
-  if (!P_.nuit && G.absents && G.absents.has(h)) { lgjMsg('', 'Tu es absent aujourd\'hui : personne ne t\'entend.', 'prive'); return; }
+  if ((!P_.nuit && G.absents && G.absents.has(h)) || (P_.nuit && G.absentsNuit && G.absentsNuit.has(h))) { lgjMsg('', 'Tu es absent : personne ne t\'entend.', 'prive'); return; }
   const out = lgjComprendre(G, txt, h);
   if (P_.nuit) {
     if (P_.nuitLoups) { lgjMsg(h, txt, 'loups'); const L = P_.nuitLoups, c = out.cites.find(i => G.P[i].vivant && !lgjEstLoup(G, i));
@@ -6860,6 +6872,7 @@ async function chargerTests() {
 const JOURS_T = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'], MOIS_T = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 function dateLongue(iso) { const d = new Date(iso + 'T12:00:00'); if (isNaN(d)) return iso; const j = d.getDate(); return `${JOURS_T[d.getDay()]} ${j === 1 ? '1er' : j} ${MOIS_T[d.getMonth()]} ${d.getFullYear()}`; }
 function noteTxt(n) { return n == null ? null : String(Math.round(n * 100) / 100).replace('.', ','); }
+function noteSur(t) { return t.sur ? `${noteTxt(t.brute)}/${noteTxt(t.sur)}` : `${noteTxt(t.note)}/20`; } // le test du dimanche est noté sur son nombre de questions
 function infoTest(t) {
   const dimanche = t.type === 'jour' && new Date(t.date + 'T12:00:00').getDay() === 0;
   const titre = t.type === 'jour' ? (dimanche ? 'Test du dimanche' : 'Test du jour') : lisible(t.titre || t.fichier.replace(/\.docx$/i, ''));
@@ -6903,13 +6916,13 @@ function dessinerTests() {
     b.fillStyle = '#2a1e16'; b.beginPath(); b.arc(bx + BW / 2, by + hh - 24, 5, 0, 7); b.fill(); // trou du classeur
     b.save(); b.translate(bx + BW / 2, by + 32 + (hh - 64) / 2); b.rotate(-Math.PI / 2);
     b.font = 'bold 12px monospace'; b.fillStyle = '#fff8e8'; b.textAlign = 'center'; b.textBaseline = 'middle';
-    b.fillText(couper(b, it.court + (t.note != null ? ' · ' + noteTxt(t.note) + '/20' : ''), hh - 60), 0, 0); b.restore();
+    b.fillText(couper(b, it.court + (t.note != null ? ' · ' + noteSur(t) : ''), hh - 60), 0, 0); b.restore();
     biblio.livres.push({ x: ox + bx * sc, y: oy + by * sc, w: BW * sc, h: hh * sc, test: 1, dossier: t.dossier, fichier: t.fichier, titre: it.titre, t });
   });
   b.setTransform(1, 0, 0, 1, 0, 0);
   const l = biblio.livres[biblio.survol];
   if (l) { // la note en gros, et la répartition vert / orange / rouge
-    const t = l.t, gros = t.note != null ? `${noteTxt(t.note)} / 20` : (t.en_cours ? 'Pas encore corrigé' : 'Pas de note');
+    const t = l.t, gros = t.note != null ? noteSur(t).replace('/', ' / ') + (t.sur ? `  (${noteTxt(t.note)}/20)` : '') : (t.en_cours ? 'Pas encore corrigé' : 'Pas de note');
     const sous = `${l.titre} · ${dateLongue(t.date)}  —  clique pour ouvrir le Word`;
     const pastilles = [['vert', '#3aa860', 'juste'], ['orange', '#e8962a', 'à moitié'], ['rouge', '#d84a4a', 'faux']].filter(p => t[p[0]]);
     b.font = '13px monospace'; const ws = b.measureText(sous).width;
@@ -7685,6 +7698,7 @@ function lgjAmourSalue(a) { // le premier mot de son amour (agent), en privé
 }
 function lgjCoupleEcrit(txt) {
   const P_ = LGJ.partie, G = P_.G, h = lgjHumain(G), a = lgjMonAmour(G); if (a < 0) return;
+  if ((!P_.nuit && G.absents && G.absents.has(h)) || (P_.nuit && G.absentsNuit && G.absentsNuit.has(h))) { lgjMsg('', 'Tu es absent : personne ne t\'entend.', 'prive'); return; }
   lgjMsg(h, txt, 'couple');
   if (G.P[a].humain) return;
   const out = lgjComprendre(G, txt, h), t = lgjNorm(txt), { s, why } = lgjSoupcons(G, a, lgjCamp(G, a) === 'village');
@@ -7710,8 +7724,8 @@ function lgjAlyxEcrit(txt) {
   const P_ = LGJ.partie; if (!P_) return; const G = P_.G, h = lgjHumain(G);
   if (G.fin) { lgjMsg('', txt, 'vote'); return; }
   if (h < 0) { lgjMsg('', `(spectateur) ${txt}`, 'vote'); lgjMsg('', 'Les agents ne t\'entendent pas : tu regardes la partie.', 'prive'); return; }
-  if (!G.P[h].vivant) { lgjMsg('', 'Les morts ne parlent pas… (mais tu peux tout regarder !)', 'prive'); return; }
-  if (!P_.nuit && G.absents && G.absents.has(h)) { lgjMsg('', 'Tu es absent aujourd\'hui : personne ne t\'entend.', 'prive'); return; }
+  if (!G.P[h].vivant) { lgjMsg(h, txt, 'morts'); return; }
+  if ((!P_.nuit && G.absents && G.absents.has(h)) || (P_.nuit && G.absentsNuit && G.absentsNuit.has(h))) { lgjMsg('', 'Tu es absent : personne ne t\'entend.', 'prive'); return; }
   const out = lgjComprendre(G, txt, h);
   if (P_.nuit) {
     if (P_.nuitLoups) { lgjMsg(h, txt, 'loups'); const L = P_.nuitLoups, c = out.cites.find(i => G.P[i].vivant && !lgjEstLoup(G, i));
@@ -7765,7 +7779,7 @@ function lgjCtrlEcran(G) {
   const P_ = LGJ.partie; P_.dernier = {}; P_.file = []; P_.bulletins = null;
   const C = LGJ_CFG, h = lgjHumain(G);
   const nomR = r => LGJ_ROLES[r].nom, nm = i => i >= 0 && G.P[i] ? G.P[i].nom : 'personne';
-  const humainVivant = () => h >= 0 && G.P[h].vivant;
+  const humainVivant = () => h >= 0 && G.P[h].vivant && !(G.absents && G.absents.has(h));
   const roleAnnonce = i => `${LGJ_ROLES[G.P[i].role].ico} ${lgjRoleTxt(G, i)}`;
   const voyance = (a, i) => { if (!lgjIvre(G, a)) return roleAnnonce(i); const r = lgjVoyance(G, a, i); return `${LGJ_ROLES[r].ico} ${nomR(r)}`; };
   const ecrireSpect = t => { if (lgjSpect()) lgjMsg('', t, 'prive'); };
@@ -7898,15 +7912,18 @@ function lgjCtrlEcran(G) {
         case 'renard': choix = await cliquer(T, '<b style="color:#e8a030">🦊 Clique sur un joueur : tu flaires lui et ses deux voisins</b>', vivant); if (choix === undefined) choix = -1; break;
         case 'comedien': { const r = await boutons(T, '<b style="color:#e8c040">🎭 Quel rôle joues-tu cette nuit ?</b>', [...G.comedie.map(x => [`${LGJ_ROLES[x].ico} ${nomR(x)}`, x, '#e8c040']), ['Aucun', null]]);
           if (!r) { choix = null; break; }
-          const t = await cliquer(T, `<b style="color:#e8c040">🎭 ${LGJ_ROLES[r].ico} ${nomR(r)} : clique sur un joueur</b>`, r === 'voyante' || r === 'corbeau' ? autre : vivant, r === 'corbeau' ? [['lgjNon', 'Personne', -1]] : []);
+          const t = await cliquer(T, `<b style="color:#e8c040">🎭 ${LGJ_ROLES[r].ico} ${nomR(r)} : clique sur un joueur</b>`, ['voyante', 'corbeau', 'oracle', 'policier'].includes(r) ? autre : vivant, ['corbeau', 'policier'].includes(r) ? [['lgjNon', 'Personne', -1]] : []);
           choix = { role: r, t: t === undefined ? -1 : t };
           if (r === 'voyante' && choix.t >= 0) lgjMsg('', `🔮 ${nm(choix.t)} est… ${voyance(humain, choix.t)} !`, 'prive'); break; }
         case 'loups': {
           const bots = acteurs.filter(x => x !== humain && !G.P[x].humain), propo = lgjBotNuit(G, 'loups', bots.length ? bots[0] : humain);
           const monInfect = lgjPouvoir(G, humain, 'infect') && !G.infectUtilise, infBot = acteurs.find(x => x !== humain && lgjPouvoir(G, x, 'infect'));
           let infecte = false, v, fait = false;
-          const maj = () => V.actionGroupe(acteurs.filter(x => G.P[x].humain && G.P[x].vivant), `<b style="color:#ff8a8a">🐺 Clique sur la victime de cette nuit${G.delugeSexe !== undefined ? (G.delugeSexe ? ' (dans l\'église)' : ' (dans l\'auberge)') : ''}</b> <span style="font-size:11px;color:#9aa4c0">(tu peux en parler avec tes complices dans le chat)</span>${monInfect ? '<br>' + btn('lgjInf', infecte ? '☣️ Infecter : OUI' : '☣️ Infecter au lieu de tuer ?', infecte ? '#9ae8a8' : '#3a3e52', infecte ? '#0a1a10' : '#fff') : ''}`,
-            { peut: i => vivant(i) && !lgjEstLoup(G, i) && (G.delugeSexe === undefined || !!G.P[i].f === G.delugeSexe), clic: i => { if (!vivant(i) || lgjEstLoup(G, i) || (G.delugeSexe !== undefined && !!G.P[i].f !== G.delugeSexe)) return; v = i; fait = true; bots.forEach((b, k) => setTimeout(() => { if (LGJ.partie === P_ && !P_.stop) lgjMsg(b, lgjPioche(G, [`D'accord pour ${nm(i)}.`, `Va pour ${nm(i)}.`, `OK, ${nm(i)}.`]), 'loups'); }, 500 + k * 700)); lgjAction('<span style="color:#9ac8ff">✔ C\'est noté.</span>'); }, boutons: [['lgjInf', () => { infecte = !infecte; maj(); }]] });
+          const humL = () => acteurs.filter(x => G.P[x].humain && G.P[x].vivant), votesL = {}, cibleOk = i => i >= 0 && vivant(i) && (!lgjEstLoup(G, i) || lgjLBPossible(G)) && (G.delugeSexe === undefined || !!G.P[i].f === G.delugeSexe);
+          const infJ = acteurs.find(x => G.P[x].humain && lgjPouvoir(G, x, 'infect') && !G.infectUtilise);
+          const majJ = j => V.actionPour(j, `<b style="color:#ff8a8a">🐺 Votez pour la victime de cette nuit${G.delugeSexe !== undefined ? (G.delugeSexe ? ' (dans l\'église)' : ' (dans l\'auberge)') : ''}</b> <span style="font-size:11px;color:#9aa4c0">(clique sur un joueur : la meute suit la majorité. Parlez-en dans le chat)</span>${votesL[j] !== undefined ? `<br><span style="color:#9ac8ff">✔ Tu votes pour ${esc(nm(votesL[j]))} (reclique ailleurs pour changer)</span>` : ''}${j === infJ ? '<br>' + btn('lgjInf', infecte ? '☣️ Infecter : OUI' : '☣️ Infecter au lieu de tuer ?', infecte ? '#9ae8a8' : '#3a3e52', infecte ? '#0a1a10' : '#fff') : ''}`,
+            { selection: votesL[j] !== undefined ? [votesL[j]] : [], peut: i => cibleOk(i) && i !== j, clic: i => { if (!cibleOk(i) || i === j) return; const avant = votesL[j]; votesL[j] = i; if (avant !== i) lgjMsg('', `🐺 ${nm(j)} vote pour ${nm(i)}.`, 'loups'); fait = humL().every(x => votesL[x] !== undefined); majJ(j); }, boutons: [['lgjInf', () => { infecte = !infecte; majJ(j); }]] });
+          const maj = () => humL().forEach(majJ);
           maj(); P_.nuitLoups = { bots, propo };
           if (bots.length && propo >= 0) setTimeout(() => { if (LGJ.partie === P_ && !P_.stop && !fait) lgjMsg(bots[0], lgjPioche(G, [`Je propose ${nm(propo)}, ${lgjMenaceLoups(G, propo) > 5 ? (G.P[propo].f ? 'elle' : 'il') + ' nous menace trop' : 'personne ne ' + (G.P[propo].f ? 'la' : 'le') + ' soupçonnera'}.`, `Et si on mangeait ${nm(propo)} ?`, `${nm(propo)} me paraît une bonne cible.`]), 'loups'); }, 1500);
           if (bots.length >= 2) setTimeout(() => { if (LGJ.partie !== P_ || P_.stop || fait) return; const b2 = bots[1], autre = lgjMax(lgjVivants(G).filter(x => !lgjEstLoup(G, x) && x !== propo && x !== humain), x => lgjMenaceLoups(G, x));
@@ -7914,8 +7931,13 @@ function lgjCtrlEcran(G) {
           if (bots.length) setTimeout(() => { if (LGJ.partie !== P_ || P_.stop) return; const v2 = lgjMax(lgjVivants(G).filter(x => !lgjEstLoup(G, x) && x !== humain), x => lgjMenaceLoups(G, x) + Math.random());
             if (v2 >= 0 && !G.meute) lgjMsg(bots[bots.length - 1], `Pour demain, on pourrait tous accuser ${nm(v2)}. Dis-nous ce que tu veux qu'on fasse (accuser, défendre, voter, bluffer un rôle…).`, 'loups'); }, 7500);
           await lgjAttendre(T, () => fait); P_.nuitLoups = null;
-          if (!fait) { v = propo; lgjMsg('', `Tes complices ont choisi ${nm(propo)}.`, 'prive'); }
-          choix = { victime: v, pf: pfChoix, infecte: monInfect ? infecte : infBot !== undefined && lgjBotNuit(G, 'infect', infBot, v) };
+          { const nv = Object.values(votesL).filter(cibleOk), compte = l => { const c = {}; l.forEach(x => { c[x] = (c[x] || 0) + 1; }); const m = Math.max(...Object.values(c)); return Object.keys(c).filter(k => c[k] === m).map(Number); };
+            if (nv.length) { const top = compte(nv); v = top[(Math.random() * top.length) | 0]; lgjMsg('', `🐺 La meute a voté : ${nm(v)} sera la victime de cette nuit${top.length > 1 ? ' (égalité : tirage au sort)' : ''}.`, 'loups'); }
+            else { const bv = bots.map(b => { const t = lgjBotNuit(G, 'loups', b); return [b, cibleOk(t) ? t : propo]; }).filter(([, t]) => cibleOk(t));
+              bv.forEach(([b, t]) => lgjMsg(b, `Je vote pour ${nm(t)}.`, 'loups'));
+              if (bv.length) { const top = compte(bv.map(([, t]) => t)); v = top.includes(propo) ? propo : top[(Math.random() * top.length) | 0]; } else v = cibleOk(propo) ? propo : lgjVivants(G).find(cibleOk);
+              lgjMsg('', `🐺 Aucun vrai joueur n'a désigné de victime : les bots ont voté pour ${nm(v)}.`, 'loups'); } }
+          choix = { victime: v, pf: pfChoix, infecte: infJ !== undefined ? infecte : infBot !== undefined && !G.P[infBot].humain && lgjBotNuit(G, 'infect', infBot, v) };
           if (choix.infecte) lgjMsg('', `☣️ La meute va infecter ${nm(v)} au lieu de le dévorer.`, 'loups');
           break; }
         case 'grandmechant': choix = await cliquer(T, '<b style="color:#ff8a8a">👹 Clique sur ta deuxième victime</b>', i => vivant(i) && !lgjEstLoup(G, i) && i !== G.nuitInfo.victime, [['lgjNon', 'Personne', -1]]); if (choix === undefined) choix = lgjBotNuit(G, e, humain, G.nuitInfo.victime); break;
@@ -7937,7 +7959,7 @@ function lgjCtrlEcran(G) {
         case 'detective': { const l = await plusieurs(T, `<b style="color:#9ad8ff">🕵️ Clique sur 2 joueurs à comparer (pas toi, ni un joueur déjà désigné)</b> <span style="font-size:11px">Les rôles solitaires (sauf le Loup blanc) comptent comme villageois.</span> <span style="font-size:11px">${(G.detect[humain] || []).length ? 'Tes résultats : ' + G.detect[humain].map(r => `${nm(r.x)}+${nm(r.y)} → ${r.c}`).join(', ') : 'Tu ne sais pas encore si bleu veut dire « même camp » ou « camps différents ».'}</span>`, 2, x => lgjDetDispo(G, humain).includes(x), sel => sel.length === 2 ? 'Comparer' : '…');
           choix = l && l.length === 2 ? l : null; break; }
         case 'fouineuse': choix = await cliquer(T, '<b style="color:#e8c87a">👀 Clique sur le joueur chez qui tu vas fouiner</b> <span style="font-size:11px">(tu sauras s\'il s\'est réveillé cette nuit)</span>', autre); if (choix === undefined) choix = -1; break;
-        case 'noctambule': choix = await cliquer(T, '<b style="color:#c8a8ff">🌃 Clique sur le joueur à qui tu rends visite</b> <span style="font-size:11px">(il n\'aura pas de pouvoir cette nuit, mais saura que tu es le Noctambule)</span>', autre, [['lgjNon', 'Rester chez moi', -1]]); if (choix === undefined) choix = -1; break;
+        case 'noctambule': { const der = lgjNoctDernier(G, humain); choix = await cliquer(T, `<b style="color:#c8a8ff">🌃 Clique sur le joueur à qui tu rends visite</b> <span style="font-size:11px">(il n'aura pas de pouvoir cette nuit, mais saura que tu es le Noctambule${der >= 0 ? ` ; pas ${esc(nm(der))}, visité${lgjE(G, der)} la nuit dernière` : ''})</span>`, i => autre(i) && i !== der, [['lgjNon', 'Rester chez moi', -1]]); if (choix === undefined) choix = -1; break; }
         case 'astronome': choix = await cliquer(T, '<b style="color:#9ac8ff">🔭 Clique sur le joueur qui, selon toi, va mourir cette nuit</b> <span style="font-size:11px">(si c\'est un rôle du village, tu joueras son rôle la nuit prochaine)</span>', autre); if (choix === undefined) choix = -1; break;
         case 'policier': choix = await cliquer(T, '<b style="color:#6aa8ff">👮 Clique sur le joueur qui ne pourra pas voter demain</b>', autre, [['lgjNon', 'Personne', -1]]); if (choix === undefined) choix = -1; break;
         case 'amnesique': choix = await cliquer(T, '<b style="color:#ff8a8a">🌫️ Tu te réveilles seul : clique sur le joueur à dévorer</b> <span style="font-size:11px">(attention : tu ne sais pas qui sont les loups !)</span>', autre, [['lgjNon', 'Personne', -1]]); if (choix === undefined) choix = -1; break;
@@ -7950,7 +7972,7 @@ function lgjCtrlEcran(G) {
         case 'oracle': choix = await cliquer(T, '<b style="color:#5ae8ff">🧿 Clique sur le joueur dont tu veux voir l\'aura</b> <span style="font-size:11px">(lumineuse, neutre ou obscure : l\'aide-mémoire 📖 donne l\'aura de chaque rôle)</span>', autre); if (choix === undefined) choix = -1; break;
         case 'loupmystique': lgjAction('<span style="color:#b08aff">🌌 Un loup est mort… les esprits te soufflent quelque chose.</span>'); await lgjAttendre(1500); choix = lgjMystiqueCible(G, humain); break;
         case 'dictateur': choix = await boutons(T, '<b style="color:#e8b060">🪖 Fais-tu ton coup d\'État demain ?</b> <span style="font-size:11px">(une seule fois : pas de vote, tu désignes seul qui meurt. Si c\'est un ennemi du village, tu deviens maire mais perds ton pouvoir ; sinon, tu mourras le lendemain matin)</span>', [['🪖 Coup d\'État !', true, '#e8b060'], ['Pas cette nuit', false]]); choix = choix === true; break;
-        case 'tracassin': { const roles = LGJ_ORDRE.filter(r => G.cfg.compo[r] > 0 && r !== 'tracassin');
+        case 'tracassin': { const roles = LGJ_ORDRE.filter(r => (G.cfg.compo[r] > 0 || (r === 'villageois' && G.P.some(q => q.miracule && q.vivant))) && r !== 'tracassin'); // un Miraculé est devenu simple villageois
           const t = await cliquer(T, '<b style="color:#c8a0ff">🪄 Clique sur le joueur dont tu veux deviner le rôle</b> <span style="font-size:11px">(si tu as juste, il meurt ; sinon, il pourra essayer de te démasquer)</span>', autre, [['lgjNon', 'Personne cette nuit', -1]]);
           if (t === undefined || t < 0) { choix = null; break; }
           const r = await boutons(T, `<b style="color:#c8a0ff">🪄 Quel est le rôle de ${esc(nm(t))} ?</b>`, roles.map(x => [`${LGJ_ROLES[x].ico} ${nomR(x)}`, x, '#c8a0ff']));
@@ -7975,7 +7997,7 @@ function lgjCtrlEcran(G) {
         case 'gardienSeul': prive(i, `😇 Ton protégé ${nm(d.protege)} est mort. Tu deviens simple villageois.`); break;
         case 'dechuActif': prive(i, `😈 Ta cible ${nm(d.cible)} est morte ! Les loups ne peuvent plus te tuer, et tu peux tuer quelqu'un chaque nuit.`); ecrireSpect(`😈 L'Ange déchu (${nm(i)}) a eu sa cible : il passe à l'attaque.`); break;
         case 'dechuRate': prive(i, '😇 Ta cible a survécu aux 3 premiers jours. Tu redeviens simple villageois.'); break;
-        case 'renard': prive(i, d.loup ? `🦊 Ton flair ne te trompe pas : il y a au moins un loup parmi ${d.groupe.map(nm).join(', ')}.` : `🦊 Aucun loup parmi ${d.groupe.map(nm).join(', ')}… tu perds ton flair.`); break;
+        case 'renard': prive(i, d.loup ? `🦊 Ton flair ne te trompe pas : il y a au moins un loup parmi ${d.groupe.map(nm).join(', ')}.` : `🦊 Aucun loup parmi ${d.groupe.map(nm).join(', ')}${d.comedien ? '.' : '… tu perds ton flair.'}`); break;
         case 'essence': if (G.P[i].role !== 'pyromane') prive(i, '🔥 Tu as été aspergé d\'essence par le Pyromane…'); break;
         case 'detective': prive(i, `🕵️ ${nm(d.x)} et ${nm(d.y)} : ${d.c === 'bleu' ? '🔵 BLEU' : '🟡 JAUNE'}. (Bleu et jaune veulent dire « même camp » ou « camps différents »… à toi de deviner lequel.)`); break;
         case 'fouineuse': prive(i, d.reveil ? `👀 ${nm(d.t)} s'est réveillé${lgjE(G, d.t)} cette nuit !` : `👀 ${nm(d.t)} n'a pas bougé de la nuit.`); break;
@@ -7995,13 +8017,13 @@ function lgjCtrlEcran(G) {
         case 'prophetie': prive(i, d.l.length ? `🌠 Ont changé d'aura au cours des 2 dernières nuits : ${d.l.map(nm).join(', ')}.` : '🌠 Personne n\'a changé d\'aura au cours des 2 dernières nuits.'); break;
         case 'alcoolo': prive(i, `🍺 Tu as fait boire ${nm(d.t)} : s'il devait apprendre quelque chose cette nuit, ce sera faux.`); break;
         case 'oracle': prive(i, `🧿 L'aura de ${nm(d.t)} est ${d.aura === 'lum' ? '🔵 LUMINEUSE' : d.aura === 'obs' ? '🟣 OBSCURE' : '⚪ NEUTRE'}.`); break;
-        case 'mystique': prive(i, `🌌 Les esprits te soufflent la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`); if (h >= 0 && h !== i && lgjEstLoup(G, h) && G.P[h].vivant) lgjMsg('', `🌌 Le Loup mystique a appris la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`, 'loups'); break;
+        case 'mystique': prive(i, `🌌 Les esprits te soufflent la catégorie du rôle de ${nm(d.t)} : « ${d.cat} ».`); break;
         case 'coupPrevu': prive(i, '🪖 C\'est décidé : demain, pas de vote. Tu te révéleras et tu désigneras toi-même qui sera exécuté.'); break;
         case 'tracassin': prive(i, d.ok ? `🪄 Bien deviné : ${nm(d.t)} est bien ${nomR(d.role)} ! ${G.P[d.t].f ? 'Elle' : 'Il'} mourra au lever du jour.` : `🪄 Raté : ${nm(d.t)} n'est pas ${nomR(d.role)}… ${G.P[d.t].f ? 'Elle' : 'Il'} va essayer de te démasquer.`); break;
         case 'riposte': prive(i, d.ok ? `🪄 Bien vu ! ${nm(d.t)} est le Nain Tracassin : ${G.P[d.t].f ? 'elle' : 'il'} mourra au lever du jour.` : `🪄 ${nm(d.t)} n'est pas le Nain Tracassin…`); prive(d.par, d.ok ? `🪄 ${nm(i)} t'a démasqué… tu mourras au lever du jour !` : `🪄 Ouf : ${nm(i)} t'a cherché, mais ${G.P[i].f ? 'elle' : 'il'} a accusé ${nm(d.t)}.`); break;
         case 'potion': prive(i, `🌿 Grâce à la cueillette, tu reçois une potion de ${d.t} en plus !`); break;
         case 'devie': prive(i, `💔 Ton couple était attaqué : tu as dévié l'attaque vers ${nm(d.t)} !`); break;
-        case 'charme': d.nouveaux.forEach(x => prive(x, `🪈 Le Joueur de flûte t'a charmé. Les charmés : ${[...G.charmes].map(nm).join(', ')}.`)); if (h >= 0 && G.charmes.has(h) && !d.nouveaux.includes(h)) lgjMsg('', `🪈 Nouveaux charmés : ${d.nouveaux.map(nm).join(', ')}.`, 'prive'); break;
+        case 'charme': d.nouveaux.forEach(x => prive(x, '🪈 Le Joueur de flûte t\'a charmé.')); break;
       }
     },
     async finNuit(morts) {
@@ -8035,9 +8057,9 @@ function lgjCtrlEcran(G) {
         : cause === 'chasseur' ? `🏹 Le Chasseur tire sur ${p.nom} ! ${IL} était ${role}.`
         : cause === 'feu' ? `🔥 ${p.nom} a péri dans les flammes du Pyromane ! ${IL} était ${role}.`
         : `💀 On retrouve ${p.nom} sans vie ce matin. ${IL} était ${role}.`;
-      lgjMsg('', t, 'meneur');
+      lgjMsg('', t, 'meneur'); if (['loups', 'loupblanc'].includes(cause)) V.frayeur();
       lgjMajCanal(); lgjMajVitesse(); (P_.effets || (P_.effets = [])).push({ i, t0: lgjMaintenant() }); V.effet(i);
-      if (i === h) { P_.voirRoles = true; lgjMsg('', 'Tu es mort… Tu peux continuer à regarder la partie : tu vois maintenant tous les rôles.', 'prive'); lgjCarte(); }
+      if (i === h) { P_.voirRoles = true; lgjMsg('', 'Tu es mort… Tu peux continuer à regarder la partie : tu vois maintenant tous les rôles. Dans le chat, tu parles seulement aux autres morts 🕯️.', 'prive'); lgjCarte(); }
       await lgjAttendre(1300);
       const r = lgjVivants(G).filter(x => !G.P[x].humain); if (r.length && cause !== 'chagrin' && !cache) { const b = r[(Math.random() * r.length) | 0]; lgjMsg(b, lgjReactionMort(G, i)); await lgjAttendre(900); }
     },
@@ -8203,14 +8225,14 @@ function lgjCtrlEcran(G) {
         let b, d = null;
         while (P_.file.length && !d) { const f = P_.file.shift(); if (!G.P[f.b].vivant || f.jour !== G.jour || (f.d && f.d.t >= 0 && !G.P[f.d.t].vivant)) continue; b = f.b; d = f.d || lgjBotParle(G, b); }
         if (!d) {
-          if (humainVivant() && !P_.demandeAlyx && !P_.alyxParle && lgjMaintenant() - t0 > T * .35) { P_.demandeAlyx = true; const q = bavards()[(Math.random() * bavards().length) | 0]; lgjDire(q, { type: 'texte', txt: lgjPioche(G, ['Et toi ⟦H⟧, tu en penses quoi ?', '⟦H⟧, tu es bien silencieux… tu soupçonnes qui ?', 'On aimerait bien entendre ⟦H⟧.']) }); continue; }
+          if (V.humainsVivants().length && !P_.demandeAlyx && !P_.alyxParle && lgjMaintenant() - t0 > T * .35) { P_.demandeAlyx = true; const q = bavards()[(Math.random() * bavards().length) | 0]; lgjDire(q, { type: 'texte', txt: lgjPioche(G, ['Et toi ⟦H⟧, tu en penses quoi ?', '⟦H⟧, tu es bien silencieux… tu soupçonnes qui ?', 'On aimerait bien entendre ⟦H⟧.']) }); continue; }
           const l = bavards().sort((a, c) => ((P_.dernier[a] || 0) - (P_.dernier[c] || 0)) + (Math.random() - .5) * 4000);
           for (const c of l.slice(0, 4)) { const x = lgjBotParle(G, c); if (x) { b = c; d = x; break; } }
         }
         if (!d) { // personne n'a rien de neuf : on relance un accusé qui n'a pas répondu, sinon petite phrase
           const dits = G.dits, sansRep = dits.filter((x, k) => x.jour === G.jour && ['accuse', 'insiste'].includes(x.type) && G.P[x.t] && G.P[x.t].vivant && !dits.slice(k + 1).some(y => y.par === x.t) && !dits.slice(k + 1).some(y => y.type === 'relance' && y.a === x.t)).pop();
           if (sansRep) { const q = bavards().filter(x => x !== sansRep.t && x !== sansRep.par)[0]; if (q !== undefined) { rien = 0; lgjDire(q, { type: 'relance', a: sansRep.t, par2: sansRep.par, why: sansRep.why }); if (!G.P[sansRep.t].humain) P_.file.push({ b: sansRep.t, jour: G.jour }); continue; } } }
-        if (!d) { rien++; if (rien % 3 === 1) { const b2 = bavards()[(Math.random() * bavards().length) | 0]; lgjDire(b2, { type: 'texte', txt: lgjPioche(G, ['Bon… on vote qui ?', 'Quelqu\'un a une vraie piste ?', 'Je propose qu\'on passe au vote, on tourne en rond.', 'Réfléchissez bien avant de voter.', 'Je regarde les votes d\'hier, et ça m\'aide pas mal.']) }); } if (rien > 5 && !humainVivant()) break; continue; }
+        if (!d) { rien++; if (rien % 3 === 1) { const b2 = bavards()[(Math.random() * bavards().length) | 0]; lgjDire(b2, { type: 'texte', txt: lgjPioche(G, ['Bon… on vote qui ?', 'Quelqu\'un a une vraie piste ?', 'Je propose qu\'on passe au vote, on tourne en rond.', 'Réfléchissez bien avant de voter.', 'Je regarde les votes d\'hier, et ça m\'aide pas mal.']) }); } if (rien > 5 && !V.humainsVivants().length) break; continue; }
         if (G.absents && G.absents.has(b)) continue;
         rien = 0; const dd = lgjDire(b, d);
         lgjReactions(G, dd).forEach(r => { if (P_.file.length < 6) P_.file.push({ ...r, jour: G.jour }); });
@@ -8275,7 +8297,7 @@ function lgjCtrlEcran(G) {
       const recap = blocs.map(b => `<div style="margin-bottom:8px"><b style="color:${b.k.startsWith('nuit') ? '#9ab4ff' : '#ffd84a'}">${b.titre}</b>${b.l.map(x => `<div style="padding:2px 0 2px 10px;font-size:12px;color:${x.ico === '💀' ? '#ff9a9a' : '#d8deef'}">${x.ico} ${esc(x.txt)}</div>`).join('')}</div>`).join('');
       el.innerHTML = `<div style="text-align:center;font:bold 26px monospace;color:#ffd84a;margin:8px 0">${esc(f.titre)}</div><div style="text-align:center;font-size:18px;margin-bottom:14px">${toi}</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${G.P.map(p => `<div style="width:150px;padding:6px 8px;background:${gagne(p) ? '#1c3424' : '#241c24'};border:3px solid ${gagne(p) ? '#3ad86a' : '#4a3a4a'}"><b>${LGJ_ROLES[p.role].ico} ${esc(p.nom)}</b><div style="font-size:11px;color:#c8d0e8">${esc(lgjRoleTxt(G, p.i))}${p.vivant ? '' : ' · mort'}</div></div>`).join('')}</div>
-        <div style="text-align:center;margin-top:18px"><button id="lgjRejouer" style="${lgjStyleBouton('#3ad86a', '#0a1a10')}">🔄 Retour à la salle</button> <button id="lgjPanneau" style="${lgjStyleBouton('#3a3e52', '#fff')}">🏠 Menu</button> <button id="lgjCacher" style="${lgjStyleBouton('#3a3e52', '#fff')}">Voir la table</button> <button id="lgjScoresB" style="${lgjStyleBouton('#c8a040', '#1a1420')}">🏆 Scores</button></div>
+        <div style="text-align:center;margin-top:18px"><button id="lgjRejouer" style="${lgjStyleBouton('#3ad86a', '#0a1a10')}">🔄 Retour à la salle</button> <button id="lgjPanneau" style="display:none">Menu</button> <button id="lgjCacher" style="${lgjStyleBouton('#3a3e52', '#fff')}">Voir la table</button> <button id="lgjScoresB" style="${lgjStyleBouton('#c8a040', '#1a1420')}">🏆 Scores</button></div>
         <div style="max-width:820px;margin:18px auto 0;background:#10131c;border:3px solid #2a2e42;padding:12px 16px"><b style="font-size:16px;color:#ffd84a">📜 Récapitulatif de la partie</b><div style="font-size:11px;color:#7a8098;margin:2px 0 10px">Qui a fait quoi, et qui est mort quand.</div>${recap || '<i>Rien à raconter.</i>'}</div>`;
       el.querySelector('#lgjScoresB').onclick = () => LGA.scores();
       el.querySelector('#lgjRejouer').onclick = () => LGA.retourSalle();
@@ -8289,7 +8311,7 @@ function lgjCtrlEcran(G) {
 }
 
 const LGA_LOGO = 'data:image/png;base64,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';
-const LGA_BUILD = 13, LGA_VERSION = '1.6.0';
+const LGA_BUILD = 14, LGA_VERSION = '1.7.0';
 /* =====================================================================
    APPLI LOUPS-GAROUS DE THIERCELIEUX — multijoueur
    Menu (héberger / rejoindre), pancarte du pseudo, salle d'attente avec cabine,
@@ -8408,12 +8430,12 @@ function lgaPeerOptions() { const m = location.search.match(/[?&]peer=([^&]+)/);
 function lgaNouveauCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let k = 0; k < 5; k++) s += A[(Math.random() * A.length) | 0]; return s; }
 function lgaFermerReseau() { LGA.enPartie = false; if (LGA.partieG) { lgaStopPartie(); }
   try { LGA.conns.forEach(c => c.close()); } catch (e) {} LGA.conns.clear(); try { if (LGA.conn) LGA.conn.close(); } catch (e) {} LGA.conn = null;
-  try { if (LGA.peer) LGA.peer.destroy(); } catch (e) {} LGA.peer = null; LGA.mode = null; LGA.salle = []; if (LGA.ping) clearInterval(LGA.ping); LGA.ping = null; }
+  { const p = LGA.peer; LGA.peer = null; try { if (p) p.destroy(); } catch (e) {} } LGA.mode = null; LGA.salle = []; if (LGA.ping) clearInterval(LGA.ping); LGA.ping = null; }
 function lgaEnvoyer(conn, d) { try { if (conn && conn.open) conn.send(d); } catch (e) {} }
 function lgaCfgVue() { // la composition que tout le monde peut consulter dans la salle d'attente
   if (LGA.mode !== 'hote') return LGA.cfgHote || null; const C = LGJ_CFG;
   return { compo: C.compo, ev: (C.evProba ?? .35) > 0 ? LGJ_EVENTS.filter(e => (C.evOn || {})[e.id] !== false).map(e => e.id) : [], evProba: C.evProba ?? .35, bots: LGA.bots, vrais: LGA.vrais }; }
-function lgaMsgSalle() { return { t: 'salle', l: lgaListeSalle(), vrais: LGA.vrais, cfg: lgaCfgVue() }; }
+function lgaMsgSalle() { return { t: 'salle', l: lgaListeSalle(), vrais: LGA.vrais, cfg: lgaCfgVue(), cfgC: JSON.stringify(LGJ_CFG), bots: LGA.bots }; }
 { const sv0 = lgjSauverCfg; lgjSauverCfg = function () { sv0(); try { if (LGA.mode === 'hote' && LGA.conns && LGA.conns.size) lgaDiffuser(lgaMsgSalle()); } catch (e) {} }; } // la compo change : on prévient les invités
 function lgaDiffuser(d, sauf) { LGA.conns.forEach((c, id) => { if (id !== sauf) lgaEnvoyer(c, d); }); }
 function lgaHeberger(essai = 0) {
@@ -8422,12 +8444,16 @@ function lgaHeberger(essai = 0) {
   const peer = LGA.peer = new Peer(LGA_PREFIXE + LGA.code, lgaPeerOptions());
   peer.on('open', () => { LGA.salle = [{ id: 'hote', pseudo: LGA.pseudo, look: LGA.look, x: 300, y: 260, dir: 'down', bouge: false, hote: true }]; lgaSalle(); });
   peer.on('error', e => { if (e.type === 'unavailable-id' && essai < 5) { try { peer.destroy(); } catch (x) {} lgaHeberger(essai + 1); return; } if (LGA.mode === 'hote' && !LGA.salle.length) lgaMenu('Erreur de connexion : ' + (e.type || e.message)); });
-  peer.on('disconnected', () => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} });
+  lgaHoteBrancher(peer);
+}
+function lgaHoteBrancher(peer) { // les connexions des invités et le ping des positions
+  peer.on('disconnected', () => setTimeout(() => { try { if (LGA.peer === peer && LGA.mode === 'hote' && !peer.destroyed) peer.reconnect(); } catch (e) {} }, 400)); // pas quand on ferme exprès
   peer.on('connection', conn => {
     conn.on('data', d => lgaHoteRecoit(conn, d));
     conn.on('close', () => lgaHotePerd(conn.peer));
     conn.on('error', () => lgaHotePerd(conn.peer));
   });
+  if (LGA.ping) clearInterval(LGA.ping);
   LGA.ping = setInterval(() => { if (LGA.mode === 'hote' && LGA.ecran === 'salle') lgaDiffuser({ t: 'pos', l: LGA.salle.map(j => [j.id, Math.round(j.tx ?? j.x), Math.round(j.ty ?? j.y), j.dir, j.bouge ? 1 : 0, j.cab ? 1 : 0]) }); }, 100);
 }
 function lgaListeSalle() { return LGA.salle.map(j => ({ id: j.id, pseudo: j.pseudo, look: j.look, x: j.x, y: j.y, dir: j.dir, hote: !!j.hote })); }
@@ -8435,6 +8461,7 @@ function lgaHoteRecoit(conn, d) {
   const id = conn.peer, j = LGA.salle.find(q => q.id === id);
   if (d.t === 'hello') {
     if ((d.v || 0) !== LGA_BUILD) { lgaEnvoyer(conn, { t: 'refus', raison: `Ta version du jeu (${d.v || 1}) n'est pas la même que celle de l'hôte (${LGA_BUILD}). ${(d.v || 0) < LGA_BUILD ? 'Relance le jeu pour avoir la mise à jour.' : 'L\'hôte doit relancer son jeu pour avoir la mise à jour.'}` }); setTimeout(() => conn.close(), 400); return; }
+    if (lgaRetour(conn, d)) return;
     if (LGA.enPartie) { lgaEnvoyer(conn, { t: 'refus', raison: 'La partie a déjà commencé.' }); setTimeout(() => conn.close(), 400); return; }
     if (LGA.salle.length >= LGA.vrais) { lgaEnvoyer(conn, { t: 'refus', raison: `La partie est pleine (${LGA.vrais} vrais joueurs).` }); setTimeout(() => conn.close(), 400); return; }
     let p = String(d.pseudo || 'Joueur').slice(0, 14).trim() || 'Joueur', base = p, k = 2; while (LGA.salle.some(q => q.pseudo.toLowerCase() === p.toLowerCase())) p = base + k++;
@@ -8458,27 +8485,29 @@ function lgaHotePerd(id) {
   const c = LGA.conns.get(id); if (!c) return; LGA.conns.delete(id);
   const j = LGA.salle.find(q => q.id === id); LGA.salle = LGA.salle.filter(q => q.id !== id);
   if (LGA.partieG) { const G = LGA.partieG, i = G.P.findIndex(p => p.peer === id); if (i >= 0) { const v = LGA.vues.get(i); if (v) v.parti = true; G.P[i].humain = false;
-      const nv = LGA.vues.get(LGA.moi); if (nv) nv.msg('', `🔌 ${G.P[i].nom} a quitté la partie : un bot joue à sa place.`, 'meneur'); } }
+      const nv = LGA.vues.get(LGA.moi); if (nv) nv.msg('', `🔌 ${G.P[i].nom} a quitté la partie : un bot joue à sa place.`, 'meneur'); } lgaDiffuser({ t: 'salleL', l: lgaListeSalle() }); }
   else { lgaDiffuser(lgaMsgSalle()); lgaMajSalle(); }
 }
 function lgaConnecter() {
   if (typeof Peer === 'undefined') { lgaMenu('Impossible de charger la connexion (pas d\'Internet ?).'); return; }
-  const code = LGA.code; lgaFermerReseau(); LGA.code = code; LGA.mode = 'invite'; lgaAttente(`Connexion à la partie ${code}…`);
+  const code = LGA.code; lgaFermerReseau(); LGA.code = code; LGA.mode = 'invite'; LGA.fermeParHote = false; LGA.migration = null; LGA.instantaneRecu = null; lgaAttente(`Connexion à la partie ${code}…`);
   const peer = LGA.peer = new Peer(undefined, lgaPeerOptions()); let ok = false;
   const echec = setTimeout(() => { if (!ok && LGA.mode === 'invite') lgaRejoindre('Pas de réponse : vérifie le code (et que l\'hôte a toujours l\'appli ouverte).'); }, 15000);
   peer.on('open', () => {
     const conn = LGA.conn = peer.connect(LGA_PREFIXE + code, { reliable: true });
     conn.on('open', () => { ok = true; clearTimeout(echec); lgaEnvoyer(conn, { t: 'hello', pseudo: LGA.pseudo, look: LGA.look, v: LGA_BUILD }); });
     conn.on('data', d => lgaInviteRecoit(d));
-    conn.on('close', () => { if (LGA.mode === 'invite') lgaMenu('L\'hôte a quitté la partie.'); });
+    conn.on('close', () => { if (LGA.mode === 'invite' && LGA.conn === conn && !LGA.migration && !lgaMigrationAuto()) lgaMenu('L\'hôte a quitté la partie.'); });
   });
-  peer.on('error', e => { clearTimeout(echec); if (LGA.mode !== 'invite') return; if (e.type === 'peer-unavailable') lgaRejoindre('Aucune partie avec ce code.'); else lgaRejoindre('Erreur de connexion : ' + (e.type || e.message)); });
+  peer.on('error', e => { clearTimeout(echec); if (LGA.mode !== 'invite' || LGA.migration) return; if (e.type === 'peer-unavailable') lgaRejoindre('Aucune partie avec ce code.'); else lgaRejoindre('Erreur de connexion : ' + (e.type || e.message)); });
 }
 function lgaInviteRecoit(d) {
   switch (d.t) {
     case 'refus': LGA.mode = null; lgaRejoindre(d.raison); return;
-    case 'bienvenue': LGA.monId = d.id; LGA.pseudo = d.pseudo; return;
-    case 'salle': LGA.vrais = d.vrais; if (d.cfg) { LGA.cfgHote = d.cfg; const vu = document.getElementById('lgaCompoVue'); if (vu && vu.style.display !== 'none') lgaVoirCompo(); } { const moi = LGA.salle.find(q => q.id === LGA.monId); LGA.salle = d.l.map(j => { const a = LGA.salle.find(q => q.id === j.id); return { ...j, x: a ? a.x : j.x, y: a ? a.y : j.y, dir: a ? a.dir : j.dir, bouge: a ? a.bouge : false }; }); if (moi) { const m = LGA.salle.find(q => q.id === LGA.monId); if (m) { m.x = moi.x; m.y = moi.y; m.dir = moi.dir; } } }
+    case 'bienvenue': LGA.monId = d.id; LGA.pseudo = d.pseudo; LGA.migration = null; return;
+    case 'ferme': LGA.fermeParHote = true; lgaMenu('L\'hôte a fermé la partie.'); return;
+    case 'salleL': LGA.salle = d.l.map(j => ({ ...j, ...(LGA.salle.find(q => q.id === j.id) ? { x: LGA.salle.find(q => q.id === j.id).x, y: LGA.salle.find(q => q.id === j.id).y } : {}) })); return;
+    case 'salle': LGA.vrais = d.vrais; if (d.cfgC) LGA.cfgComplet = d.cfgC; if (d.bots !== undefined) LGA.botsHote = d.bots; if (d.cfg) { LGA.cfgHote = d.cfg; const vu = document.getElementById('lgaCompoVue'); if (vu && vu.style.display !== 'none') lgaVoirCompo(); } { const moi = LGA.salle.find(q => q.id === LGA.monId); LGA.salle = d.l.map(j => { const a = LGA.salle.find(q => q.id === j.id); return { ...j, x: a ? a.x : j.x, y: a ? a.y : j.y, dir: a ? a.dir : j.dir, bouge: a ? a.bouge : false }; }); if (moi) { const m = LGA.salle.find(q => q.id === LGA.monId); if (m) { m.x = moi.x; m.y = moi.y; m.dir = moi.dir; } } }
       if (LGA.ecran !== 'salle' && !LGA.partieClient) lgaSalle(); else lgaMajSalle(); return;
     case 'pos': d.l.forEach(([id, x, y, dir, b, c]) => { if (id === LGA.monId) return; const j = LGA.salle.find(q => q.id === id); if (j) { j.tx = x; j.ty = y; j.dir = dir; j.bouge = !!b; j.cab = c ? 1 : 0; } }); return;
     case 'compte': lgaCompteARebours(); return;
@@ -8497,6 +8526,9 @@ function lgaInviteRecoit(d) {
     case 'effet': if (LGJ.partie) (LGJ.partie.effets || (LGJ.partie.effets = [])).push({ i: d.i, t0: lgjMaintenant() }); return;
     case 'hommage': if (LGJ.partie) LGJ.partie.hommage = { t0: lgjMaintenant(), morts: d.morts, causes: d.causes, boum: -1 }; return;
     case 'fin': lgaClientFin(d); return;
+    case 'frayeur': lgaFrayeur(); return;
+    case 'instantane': LGA.instantaneRecu = d.jeu; return;
+    case 'migre': lgaMigrer(d); return;
   }
 }
 
@@ -8507,16 +8539,16 @@ function lgaSalle() {
   const hote = LGA.mode === 'hote';
   const c = lgjCadre(`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;padding-right:330px;background:#151a26;border-bottom:4px solid #2a1a1e;gap:10px;flex-wrap:wrap">
       <div><b style="font-size:18px;color:#ffd84a">🏚️ Salle d'attente</b><div id="lgaInfo" style="font-size:12px;color:#c8d0e8"></div></div>${lgaBarreEmotes('lgaEmo')}
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${lgaBouton('👕 Cabine', 'lgaCab', '#e86ab8', '#1a1420')}${hote ? lgaBouton('📋 Composition & Start', 'lgaCompo', '#ffd84a', '#1a1420') : ''}${lgaBouton(hote ? '✖ Fermer la partie' : '✖ Quitter', 'lgaQuit')}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${lgaBouton('👕 Cabine', 'lgaCab', '#e86ab8', '#1a1420')}${hote ? lgaBouton('📋 Composition & Start', 'lgaCompo', '#ffd84a', '#1a1420') : ''}${lgaBouton('✖ Quitter', 'lgaQuit')}</div></div>
     <div style="flex:1;display:flex;min-height:0;position:relative">
       <div style="flex:1;position:relative;min-width:0;background:#0c0f18"><canvas id="lgaSalleCv" width="${LGA_SALLE.W}" height="${LGA_SALLE.H}" style="width:100%;height:100%;object-fit:contain;image-rendering:pixelated;cursor:pointer;touch-action:none"></canvas></div>
       <div id="lgaCompoFond" style="display:none;position:fixed;inset:0;z-index:40;background:rgba(5,6,12,.55)"></div><div id="lgaCompoVue" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;width:480px;max-width:94vw;max-height:86vh;background:#151a26;border:4px solid #ffd84a;box-shadow:8px 8px 0 #000;overflow:auto;padding:14px 16px;font:13px/1.45 'Segoe UI',sans-serif;color:#e8ecf8"></div>
       <div id="lgaCabFond" style="display:none;position:fixed;inset:0;z-index:40;background:rgba(5,6,12,.55)"></div><div id="lgaCabine" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;width:460px;max-width:94vw;max-height:88vh;background:#151a26;border:4px solid #e86ab8;box-shadow:8px 8px 0 #000;overflow:auto;padding:14px 16px"></div></div>`);
   c.querySelector('#lgaCab').onclick = () => lgaEntrerCabine(); lgaBrancherEmotes(c.querySelector('#lgaEmo'));
-  c.querySelector('#lgaQuit').onclick = () => { if (LGA.mode === 'invite') lgaEnvoyer(LGA.conn, { t: 'bye' }); lgaMenu(); };
+  c.querySelector('#lgaQuit').onclick = () => { if (LGA.mode === 'hote') return lgaHoteQuitte(); if (LGA.mode === 'invite') lgaEnvoyer(LGA.conn, { t: 'bye' }); lgaMenu(); };
   if (hote) c.querySelector('#lgaCompo').onclick = () => lgaCompo();
   const cv = c.querySelector('#lgaSalleCv');
-  const pos = e => { const r = cv.getBoundingClientRect(), k = Math.min(r.width / cv.width, r.height / cv.height), ox = (r.width - cv.width * k) / 2, oy = (r.height - cv.height * k) / 2; return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k]; };
+  const pos = e => { const W = LGA_SALLE.W, H = LGA_SALLE.H, r = cv.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2; return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k]; };
   cv.onpointerdown = e => { if (LGA.cab) return; const [x, y] = pos(e); const C_ = LGA_SALLE.cabine, B = LGA_SALLE.compo; if (x > B.x - 6 && x < B.x + B.w + 6 && y > B.y - 6 && y < B.y + B.h + 14) return lgaVoirCompo(); if (x > C_.x - 8 && x < C_.x + C_.w + 8 && y > C_.y - 30 && y < C_.y + C_.h + 10) lgaEntrerCabine(); else LGA.cible = [x, y]; };
   lgaMajSalle(); LGA.cabineOuverte = false; LGA.cab = null; LGA.touches = LGA.touches || {}; LGA.derniereBoucle = performance.now(); requestAnimationFrame(lgaBoucleSalle);
 }
@@ -8562,7 +8594,7 @@ function lgaBoucleSalle(now) {
   }
   LGA.salle.forEach(j => { if (j === moi || j.tx === undefined) return; const ex = j.tx - j.x, ey = j.ty - j.y, d = Math.hypot(ex, ey); // les autres joueurs glissent en douceur vers leur dernière position connue
     if (d > 160) { j.x = j.tx; j.y = j.ty; } else if (d > .5) { const pas = Math.min(d, Math.max(135, d * 7) * dt); j.x += ex / d * pas; j.y += ey / d * pas; } j.glisse = d > 1.5; });
-  const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; lgaDessinerSalle(x, now);
+  const x = lgaNet(cv, LGA_SALLE.W, LGA_SALLE.H); lgaDessinerSalle(x, now);
   const k = lgaRideauFerme(now), cache = j => j.cab && (j !== moi || (LGA.cab && (LGA.cab.phase === 'dedans' || (LGA.cab.phase === 'ferme' && now - LGA.cab.t0 > 500) || (LGA.cab.phase === 'ouvre' && now - LGA.cab.t0 < 250))));
   LGA.comp = LGA.comp || {};
   [...LGA.salle].filter(j => !cache(j)).sort((a, b) => a.y - b.y).forEach(j => { const pal = lgaPal(j.look, j.pseudo), danse = j.emote && j.emote.e === '💃' && performance.now() - j.emote.t0 < 2800, fr = (j === moi ? j.bouge : (j.glisse || j.bouge)) || danse ? Math.floor(now / 140) % 4 : 0;
@@ -8723,13 +8755,18 @@ function lgaLancerPartie() {
   while (joueurs.length < n && invites.length) { const [nom, f] = invites.pop(); joueurs.push({ id: 'bot_' + nom, nom, pal: lgjBotPal(nom, f), f, invite: true }); }
   joueurs.sort(() => Math.random() - .5);
   const G = lgjNouvellePartie({ compo: { ...C.compo }, events: LGJ_EVENTS.filter(e => C.evOn[e.id] !== false).map(e => e.id), evProba: C.evProba }, joueurs);
-  LGA.partieG = G; LGA.stopPartie = false; LGA.commun = {}; LGA.partage = {}; LGA.vues = new Map(); LGA.dernierHumain = -1;
+  lgaDemarrerPartie(G);
+}
+function lgaDemarrerPartie(G, reprise) {
+  LGA.partieG = G; LGA.enPartie = true; LGA.instantane = null; LGA.stopPartie = false; LGA.commun = {}; LGA.partage = {}; LGA.vues = new Map(); LGA.dernierHumain = -1;
   G.P.forEach(p => { if (p.humain) { const v = lgaVue(G, p.i, p.peer ? LGA.conns.get(p.peer) : null); LGA.vues.set(p.i, v); if (!p.peer) LGA.moi = p.i; } });
   // l'hôte d'abord (c'est lui le « narrateur »), puis les autres
   const hv = LGA.vues.get(LGA.moi); LGA.vues = new Map([[LGA.moi, hv], ...[...LGA.vues].filter(([i]) => i !== LGA.moi)]);
   LGA.vues.forEach(v => { v.f = lgaFabrique(v); });
   LGJ.partie = hv.P_; lgaEcranPartie();
-  LGA.vues.forEach(v => { if (!v.local) { lgaEnvoyerEtat(v, true); lgaEnvoyer(v.conn, { t: 'debut', moi: v.h, code: LGA.code }); } });
+  LGA.vues.forEach(v => { if (!v.local) { lgaEnvoyerEtat(v, true); lgaEnvoyer(v.conn, { t: 'debut', moi: v.h, code: LGA.code, reprise: !!reprise }); } });
+  if (reprise) { const ch = document.getElementById('lgjChat'); if (ch && LGA.chatGarde) { ch.innerHTML = LGA.chatGarde; ch.scrollTop = ch.scrollHeight; } LGA.chatGarde = null;
+    LGA.vues.forEach(v => v.msg('', `👑 ${G.P[LGA.moi].nom} est le nouvel hôte : la partie reprend au début ${reprise === 'nuit' ? 'de la nuit' : 'du jour'}.`, 'meneur')); }
   if (LGA.etatTimer) clearInterval(LGA.etatTimer);
   LGA.etatTimer = setInterval(() => { LGA.vues.forEach(v => { if (!v.local && !v.parti && (v.sale || performance.now() - (v.dernierEtat || 0) > 2000)) lgaEnvoyerEtat(v); }); }, 350);
   lgjJouer(G, lgaCoordinateur(G)).catch(e => { if (e !== 'stop') console.error(e); });
@@ -8737,20 +8774,32 @@ function lgaLancerPartie() {
 function lgaSerial(G, complet) { return JSON.stringify(G, (k, v) => k === 'rnd' || k === 'ref' || typeof v === 'function' || (!complet && (k === 'dits' || k === 'journal')) ? undefined : v instanceof Set ? { __set: [...v] } : v); }
 function lgaEnvoyerEtat(v, complet) {
   const P_ = v.P_, now = lgjMaintenant(); v.sale = false; v.dernierEtat = performance.now();
-  lgaEnvoyer(v.conn, { t: 'etat', G: lgaSerial(v.G, complet), p: { nuit: !!P_.nuit, voirRoles: !!P_.voirRoles, bulletins: P_.bulletins || null, tour: P_.tour ?? -1, selection: P_.selection || [] } });
+  lgaEnvoyer(v.conn, { t: 'etat', G: lgaSerial(v.absentDepuis !== undefined ? lgaMasque(v.G, v.absentDepuis) : v.G, complet), p: { nuit: !!P_.nuit, voirRoles: !!P_.voirRoles, bulletins: P_.bulletins || null, tour: P_.tour ?? -1, selection: P_.selection || [] } });
 }
 function lgaIndividuel(fn) { const a = LGA.indiv; LGA.indiv = true; try { return fn(); } finally { LGA.indiv = a; } }
 function lgaHumainsActifs(G) { return G.P.filter(p => p.humain && LGA.vues.has(p.i) && !LGA.vues.get(p.i).parti).map(p => p.i); }
+function lgaAbsent(G, i) { return !!((G.absents && G.absents.has(i)) || (G.absentsNuit && G.absentsNuit.has(i))); } // parti à la chasse, au bal…
+function lgaMasque(G, depuis) { // ce que voit un absent : les joueurs morts pendant son absence ont l'air encore en vie
+  const l = G.morts.slice(depuis).map(m => m.i); if (!l.length) return G;
+  const P = G.P.map(p => l.includes(p.i) && !p.vivant ? { ...p, vivant: true, revele: false } : p); return { ...G, P }; }
+function lgaMasqueVue(P_) { if (P_.client || LGA.mode !== 'hote') return P_.G; const v = LGA.vues.get(LGA.moi); return v && v.absentDepuis !== undefined && v.G === P_.G ? lgaMasque(P_.G, v.absentDepuis) : P_.G; }
+function lgaCouleurChat(G, i) { const n = Math.max(G.P.length, 1); return `hsl(${Math.round((i * 137.508) % 360)}, ${i % 2 ? 85 : 70}%, ${[66, 74, 60][i % 3]}%)`; } // une couleur différente par joueur
 function lgaVue(G, h, conn) { // ce qu'un joueur humain voit (et fait) pendant la partie
   const own = { G, msgs: [], minuteur: null, passer: false, stop: false, action: null, selection: [], spectateur: false, voirRoles: false, parle: {}, hover: -1, alyxParle: 0, canal: 'tous', effets: [] };
   const P_ = new Proxy(own, { get: (t, k) => LGA_PARTAGES.has(k) ? LGA.commun[k] : t[k], set: (t, k, v) => { if (k === 'stop' && v) LGA.stopPartie = true; (LGA_PARTAGES.has(k) ? LGA.commun : t)[k] = v; return true; } });
   const V = { h, G, P_, own, conn, local: !conn, narrateur: !conn, leader: false, parti: false, acks: {}, sale: true };
-  const sortie = (j, d) => { const w = LGA.vues.get(j); if (!w || w.parti) return; if (w.local) { if (d.t === 'msg') lgjMsg(d.par, d.txt, d.genre); } else { w.sale = true; lgaEnvoyer(w.conn, d); } };
-  const nomH = () => G.P[LGA.dernierHumain >= 0 ? LGA.dernierHumain : h].nom;
+  const sortie = (j, d) => { const w = LGA.vues.get(j); if (!w || w.parti) return;
+    if (d.t === 'msg' && d.genre !== 'prive' && !LGA.annonceEv && lgaAbsent(G, j)) { if (w.absentDepuis === undefined) w.absentDepuis = G.morts.length; return; } // les absents n'entendent pas la discussion
+    if (d.t === 'msg' && w.absentDepuis !== undefined && !lgaAbsent(G, j)) { const l = G.morts.slice(w.absentDepuis); w.absentDepuis = undefined; w.sale = true; // de retour au village
+      const r = { t: 'msg', par: '', genre: 'prive', txt: l.length ? `🚪 De retour au village, tu apprends que pendant ton absence : ${l.map(m => `${G.P[m.i].nom} est mort${G.P[m.i].f ? 'e' : ''}${G.P[m.i].revele ? ` (${LGJ_ROLES[G.P[m.i].role].ico} ${LGJ_ROLES[G.P[m.i].role].nom})` : ''}`).join(', ')}.` : '🚪 De retour au village : personne n\'est mort pendant ton absence.' };
+      if (w.local) lgjMsg(r.par, r.txt, r.genre); else lgaEnvoyer(w.conn, r); }
+    if (w.local) { if (d.t === 'msg') lgjMsg(d.par, d.txt, d.genre); } else { w.sale = true; lgaEnvoyer(w.conn, d); } };
+  const nomH = () => { const l = lgaHumainsActifs(G).filter(i => G.P[i].vivant && !lgaAbsent(G, i)); return G.P[LGA.dernierHumain >= 0 && l.includes(LGA.dernierHumain) ? LGA.dernierHumain : l.includes(h) || !l.length ? h : l[0]].nom; };
   V.LGJ = new Proxy(LGJ, { get: (t, k) => k === 'partie' ? P_ : t[k] });
   V.msg = (par, txt, genre = '') => {
     if (P_.stop || LGA.stopPartie) return; txt = String(txt ?? '').replace(/⟦H⟧/g, nomH()); const d = { t: 'msg', par, txt, genre };
     if (genre === 'prive') return sortie(h, d);
+    if (genre === 'morts') { if (par === h || LGA.indiv) lgaHumainsActifs(G).filter(i => !G.P[i].vivant).forEach(i => sortie(i, d)); return; } // le chat des morts
     const fort = par === h || LGA.indiv;
     if (genre === 'loups' || genre === 'couple') { const m = genre === 'loups' ? lgaHumainsActifs(G).filter(i => G.P[i].vivant && lgjEstLoup(G, i)) : lgaHumainsActifs(G).filter(i => (G.amoureux || []).includes(i));
       if (fort || V.leader) m.forEach(i => sortie(i, d)); else if (m.includes(h)) sortie(h, d); return; }
@@ -8763,18 +8812,20 @@ function lgaVue(G, h, conn) { // ce qu'un joueur humain voit (et fait) pendant l
     own.action = o; own.selection = opts.selection || [];
     lgaEnvoyer(conn, { t: 'action', html, peut: opts.peut ? G.P.filter(p => { try { return opts.peut(p.i); } catch (e) { return false; } }).map(p => p.i) : [], sel: opts.selection || [], btn: (opts.boutons || []).map(b => b[0]) }); V.sale = true;
   };
+  V.actionPour = (j, html, opts) => { const w = LGA.vues.get(j); if (w) w.action(html, opts); };
+  V.frayeur = () => { if (lgaAbsent(G, h)) return; if (V.local) lgaFrayeur(); else lgaEnvoyer(conn, { t: 'frayeur' }); };
   V.actionGroupe = (liste, html, opts) => { const l = liste.length ? liste : [h]; l.forEach(i => { const w = LGA.vues.get(i); if (w) w.action(html, opts); }); };
   V.carte = () => { if (V.local) return lgjCarte(); lgaEnvoyerEtat(V); lgaEnvoyer(conn, { t: 'carte' }); };
   V.minuteur = (ms, label) => { own.minuteur = ms ? { t0: lgjMaintenant(), ms } : null; if (V.local) { if (label) { const el = document.getElementById('lgjPhase'); if (el) el.textContent = label; } return; } lgaEnvoyer(conn, { t: 'min', ms, label }); };
-  V.carteAnim = (R_, role) => { if (V.local) return lgjCarteAnim(R_, role); const k = 'a' + Math.random().toString(36).slice(2); lgaEnvoyerEtat(V); lgaEnvoyer(conn, { t: 'anim', role, k }); return new Promise(r => { V.acks[k] = r; setTimeout(r, 7500); }); };
+  V.carteAnim = (R_, role) => { if (lgaAbsent(G, h)) return Promise.resolve(); if (V.local) return lgjCarteAnim(R_, role); const k = 'a' + Math.random().toString(36).slice(2); lgaEnvoyerEtat(V); lgaEnvoyer(conn, { t: 'anim', role, k }); return new Promise(r => { V.acks[k] = r; setTimeout(r, 7500); }); };
   V.majCanal = () => { if (V.local) return lgjMajCanal(); lgaEnvoyerEtat(V); lgaEnvoyer(conn, { t: 'canal' }); };
-  V.effet = i => { if (!V.local) lgaEnvoyer(conn, { t: 'effet', i }); };
-  V.hommage = H_ => { if (!V.local) lgaEnvoyer(conn, { t: 'hommage', morts: H_.morts, causes: H_.causes }); };
+  V.effet = i => { if (lgaAbsent(G, h)) { (own.effets || []).pop(); return; } if (!V.local) lgaEnvoyer(conn, { t: 'effet', i }); };
+  V.hommage = H_ => { if (lgaAbsent(G, h)) { own.hommage = null; return; } if (!V.local) lgaEnvoyer(conn, { t: 'hommage', morts: H_.morts, causes: H_.causes }); };
   V.partage = (k, init) => (k in LGA.partage ? LGA.partage[k] : (LGA.partage[k] = init));
   V.commun = (k, fn) => (k in LGA.partage ? LGA.partage[k] : (LGA.partage[k] = fn()));
   V.fixe = (k, v) => { LGA.partage[k] = v; }; V.lit = k => LGA.partage[k]; V.reel = () => LGA.partage.reel;
   V.individuel = fn => lgaIndividuel(fn);
-  V.humainsVivants = () => lgaHumainsActifs(G).filter(i => G.P[i].vivant);
+  V.humainsVivants = () => lgaHumainsActifs(G).filter(i => G.P[i].vivant && !lgaAbsent(G, i));
   V.passer = () => { const l = V.humainsVivants(); return l.length > 0 && l.every(i => LGA.vues.get(i).own.passer); };
   V.P = i => (LGA.vues.get(i) || V).P_;
   return V;
@@ -8784,7 +8835,7 @@ function lgaCoordinateur(G) { // le contrôleur que le moteur appelle : il répa
   const tous = async (nom, args) => { LGA.partage = {}; const r = await Promise.all(vues().map(v => v.f.ctrl[nom](...args))); return r[0]; };
   const collectif = async (nom, args, cle) => { await tous(nom, args); const x = LGA.partage[cle]; return Array.isArray(x) ? [...x] : { ...(x || {}) }; };
   const decideur = async (i, nom, args) => { const v = LGA.vues.get(i); if (!v) return undefined; LGA.partage = {}; v.leader = true; try { return await v.f.ctrl[nom](...args); } finally { v.leader = false; } };
-  const ctrl = { sauver() {}, arrete: () => LGA.stopPartie,
+  const ctrl = { sauver(phase) { LGA.instantane = { phase, G: lgaSerial(G, true) }; LGA.vues.forEach(v => { if (!v.local && !v.parti) lgaEnvoyer(v.conn, { t: 'instantane', jeu: LGA.instantane }); }); }, arrete: () => LGA.stopPartie,
     info(type, d) { vues().forEach(v => { try { v.f.ctrl.info(type, d); } catch (e) { if (e !== 'stop') console.error(e); } }); },
     async etape(e, ac, humain, pf) {
       LGA.partage = {};
@@ -8803,6 +8854,7 @@ function lgaCoordinateur(G) { // le contrôleur que le moteur appelle : il répa
   };
   ['debut', 'debutNuit', 'finNuit', 'mort', 'ours', 'resultatMaire', 'nouveauMaire', 'evenement', 'cauchemarFin', 'mefianceFin', 'sansVote', 'finJourFous', 'chatimentFin', 'reponseSpirite', 'ninja', 'voteBis', 'mercenaire', 'servanteFait', 'resultatVote', 'debat', 'coupAnnonce', 'coupChoix', 'coupFin']
     .forEach(nom => { ctrl[nom] = (...a) => tous(nom, a); });
+  ctrl.evenement = async (...a) => { LGA.annonceEv = true; try { return await tous('evenement', a); } finally { LGA.annonceEv = false; LGA.vues.forEach(v => { if (lgaAbsent(G, v.h) && v.absentDepuis === undefined) v.absentDepuis = G.morts.length; }); } };
   [['maire', 'bul'], ['vote', 'bul'], ['voteSpirite', 'bul'], ['amis', 'amis'], ['cauchemar', 'bul'], ['chatiment', 'tem']].forEach(([nom, cle]) => { ctrl[nom] = (...a) => collectif(nom, a, cle); });
   [['coupEtat', 0], ['chasseur', 0], ['bouc', 0], ['servante', 0], ['successeur', 0], ['choisirPremier', 0], ['chatimentChoix', 0], ['questionSpirite', 0]].forEach(([nom, k]) => { ctrl[nom] = (...a) => decideur(a[k], nom, a); });
   return ctrl;
@@ -8815,23 +8867,27 @@ function lgaChat(i, txt, canal) {
 function lgaStopPartie() { LGA.stopPartie = true; LGA.vues.forEach(v => { v.own.stop = true; }); if (LGJ.partie) LGJ.partie.stop = true; if (LGA.etatTimer) clearInterval(LGA.etatTimer); LGA.etatTimer = null; LGA.partieG = null; LGJ.partie = null; }
 function lgaEcranPartie() {
   LGA.ecran = 'partie'; lgaBadgeCode(false); lgjEcranPartie();
-  const q = document.getElementById('lgjQuit'); if (q) q.onclick = () => { if (confirm(LGA.mode === 'hote' ? 'Arrêter la partie pour tout le monde ?' : 'Quitter la partie ?')) lgaQuitter(); };
+  const q = document.getElementById('lgjQuit'); if (q) q.onclick = () => { const G = LGA.mode === 'hote' ? LGA.partieG : LGA.clientG;
+    if (G && G.fin) return LGA.retourSalle(); // partie terminée : on revient à la salle d'attente
+    if (LGA.mode === 'hote') return lgaHoteQuitte(); if (confirm('Quitter la partie ?')) lgaQuitter(); };
   const vit = document.getElementById('lgjVit'); if (vit) vit.remove();
   const cv = document.getElementById('lgjCv'); if (cv && cv.parentElement) { const b = document.createElement('div'); b.style.cssText = 'position:absolute;left:8px;bottom:8px;z-index:3;background:#151a26cc;padding:4px;border:2px solid #2a2e44'; b.innerHTML = lgaBarreEmotes('lgaEmoJ'); if (getComputedStyle(cv.parentElement).position === 'static') cv.parentElement.style.position = 'relative'; cv.parentElement.appendChild(b); lgaBrancherEmotes(b); }
   LGA.emotesJeu = {};
 }
 function lgaQuitter() { if (LGA.mode === 'invite') lgaEnvoyer(LGA.conn, { t: 'bye' }); lgaMenu(); }
 LGA.quitter = lgaQuitter;
-LGA.scores = () => lgjScores(() => lgaMenu());
-LGA.retourSalle = () => { if (LGA.mode === 'hote') { lgaStopPartie(); LGA.enPartie = false; lgaDiffuser({ t: 'retourSalle' }); lgaSalle(); } else { lgaClientFinPartie(); lgaSalle(); } };
+LGA.scores = () => lgjScores(() => LGA.retourSalle());
+LGA.retourSalle = () => { if (LGA.mode === 'hote') { lgaStopPartie(); LGA.enPartie = false; lgaDiffuser({ t: 'retourSalle' }); lgaSalle(); } else if (LGA.mode === 'invite') { lgaClientFinPartie(); lgaSalle(); } else lgaMenu(); };
 
 /* ---------- la partie : côté invité ---------- */
 function lgaReviver(k, v) { return v && v.__set ? new Set(v.__set) : v; }
 function lgaClientDebut(d) {
+  if (!d.reprise) LGA.chatGarde = null; LGA.migration = null;
   LGA.moi = d.moi; LGA.partieClient = true; LGA.ecran = 'partie';
   const G = LGA.clientG || null; if (!G) return;
   LGJ.partie = { G, msgs: [], minuteur: null, passer: false, stop: false, action: null, selection: [], spectateur: false, voirRoles: false, parle: {}, hover: -1, alyxParle: 0, canal: 'tous', effets: [], client: true };
   lgaEcranPartie();
+  if (d.reprise && LGA.chatGarde) { const ch = document.getElementById('lgjChat'); if (ch) { ch.innerHTML = LGA.chatGarde; ch.scrollTop = ch.scrollHeight; } } LGA.chatGarde = null;
 }
 function lgaClientEtat(d) {
   const G = JSON.parse(d.G, lgaReviver); if (LGA.clientG && !G.dits) G.dits = LGA.clientG.dits || []; LGA.clientG = G;
@@ -8861,7 +8917,7 @@ function lgaDemarrer() {
   lgaCharger(); lgjOuvrir();
   const cadre = document.getElementById('lgjCadre'); if (cadre) cadre.style.cssText += ';width:100vw;height:100vh;border:0;box-shadow:none';
   const box = document.getElementById('lgjBox'); if (box) box.style.background = '#05060a';
-  addEventListener('beforeunload', () => { try { if (LGA.mode === 'invite') lgaEnvoyer(LGA.conn, { t: 'bye' }); } catch (e) {} });
+  addEventListener('beforeunload', () => { try { if (LGA.mode === 'invite') lgaEnvoyer(LGA.conn, { t: 'bye' }); else if (LGA.mode === 'hote') { const a = lgaSuccesseurs(); if (a.length) lgaTransferer(a[0].id, true); } } catch (e) {} });
   lgaMenu();
 }
 
@@ -9142,6 +9198,237 @@ Object.assign(LGA_DESSINS, {
 LGA_TENUES.push(['astronaute', '🚀 Astronaute'], ['ninja', '🥷 Ninja'], ['samourai', '⛩️ Samouraï'], ['momie', '🧻 Momie'], ['zombie', '🧟 Zombie'], ['fantome', '👻 Fantôme'], ['detective', '🔍 Détective'], ['archere', '🏹 Archère des bois'], ['dinosaure', '🦖 Dinosaure']);
 LGA_DEBLOCAGES['tenue:astronaute'] = { txt: '3 parties jouées', ok: s => s.parties >= 3 };
 LGA_DEBLOCAGES['tenue:samourai'] = { txt: '1 victoire', ok: s => s.victoires >= 1 };
+
+/* ---------- build 14 : transfert d'hôte, visage du loup à l'annonce d'une mort ---------- */
+
+/* ----- l'hôte part : il donne la partie à un autre joueur ----- */
+function lgaSuccesseurs() { return LGA.salle.filter(j => !j.hote && !j.attendu && LGA.conns.has(j.id)); }
+function lgaHoteQuitte() {
+  const a = lgaSuccesseurs(), enJeu = !!(LGA.partieG && !LGA.partieG.fin);
+  if (!a.length) { if (!enJeu || confirm('Arrêter la partie ?')) lgaFermerPourTous(); return; }
+  const old = document.getElementById('lgaTransfert'); if (old) old.remove();
+  const fd = document.createElement('div'); fd.id = 'lgaTransfert';
+  fd.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(5,6,12,.72);display:flex;align-items:center;justify-content:center;padding:12px';
+  fd.innerHTML = `<div style="width:min(420px,94vw);max-height:90vh;overflow:auto;background:#151a26;border:4px solid #ffd84a;box-shadow:8px 8px 0 #000;padding:16px 18px;font:14px/1.4 'Segoe UI',sans-serif;color:#e8ecf8">
+    <b style="color:#ffd84a;font-size:17px">👑 Tu quittes la partie</b>
+    <div style="margin:8px 0 12px;font-size:13px;color:#c8d0e8">Choisis à qui donner l'hôte : les autres restent ensemble${enJeu ? ', et la partie reprend au début de la nuit ou du jour en cours. Un bot prendra ta place' : ''}.</div>
+    <div style="display:flex;flex-direction:column;gap:7px">${a.map((j, k) => `<button data-k="${k}" style="${lgjStyleBouton('#ffd84a', '#1a1420')}">👑 Donner l'hôte à ${lgaEsc(j.pseudo)}</button>`).join('')}
+    <button id="lgaTrFerme" style="${lgjStyleBouton('#8a2a2a', '#fff')}">✖ Fermer la partie pour tout le monde</button>
+    <button id="lgaTrAnn" style="${lgjStyleBouton('#3a3e52', '#fff')}">Annuler</button></div></div>`;
+  document.body.appendChild(fd);
+  fd.querySelectorAll('button[data-k]').forEach(b => { b.onclick = () => { fd.remove(); lgaTransferer(a[+b.dataset.k].id); }; });
+  fd.querySelector('#lgaTrFerme').onclick = () => { fd.remove(); lgaFermerPourTous(); };
+  fd.querySelector('#lgaTrAnn').onclick = () => fd.remove();
+}
+function lgaFermerPourTous() { lgaDiffuser({ t: 'ferme' }); setTimeout(() => lgaMenu(), 300); }
+function lgaTransferer(id, vite) {
+  const G = LGA.partieG, jeu = G && !G.fin ? LGA.instantane : null;
+  const salle = lgaListeSalle().filter(j => j.hote || LGA.conns.has(j.id));
+  lgaDiffuser({ t: 'migre', nouvel: id, code: LGA.code, salle, vrais: LGA.vrais, bots: LGA.bots, cfg: JSON.stringify(LGJ_CFG), jeu, hote: LGA.pseudo });
+  if (vite) return; // la fenêtre se ferme : le message part tout de suite
+  setTimeout(() => lgaMenu(), 700);
+}
+
+/* ----- côté invités : on suit le nouvel hôte ----- */
+function lgaMigrationAuto() { // l'hôte a disparu sans prévenir (fenêtre fermée, PC éteint…) : le premier joueur de la liste prend la suite
+  if (LGA.fermeParHote || LGA.mode !== 'invite') return false;
+  const autres = LGA.salle.filter(j => !j.hote); if (!autres.some(j => j.id === LGA.monId)) return false;
+  const fini = LGA.clientG && LGA.clientG.fin, jeu = LGA.partieClient && !fini ? LGA.instantaneRecu : null;
+  if (LGA.partieClient && !fini && !jeu) return false; // pas d'instantané : impossible de reprendre
+  const h = LGA.salle.find(j => j.hote);
+  lgaMigrer({ t: 'migre', nouvel: autres[0].id, code: LGA.code, salle: LGA.salle.map(j => ({ ...j })), vrais: LGA.vrais, bots: LGA.botsHote, cfg: LGA.cfgComplet || null, jeu, hote: h ? h.pseudo : 'L\'hôte', auto: true });
+  return true;
+}
+function lgaMigrer(d) {
+  if (LGA.migration) return; LGA.migration = d;
+  const nouveau = (d.salle.find(j => j.id === d.nouvel) || {}).pseudo || '?', moi = d.nouvel === LGA.monId;
+  const ch = document.getElementById('lgjChat'); LGA.chatGarde = d.jeu && ch && LGA.partieClient ? ch.innerHTML : null;
+  if (LGA.partieClient && d.jeu) { try { lgjMsg('', `👑 ${d.hote} a quitté la partie : ${moi ? 'tu deviens l\'hôte' : nouveau + ' devient l\'hôte'}. Reconnexion…`, 'meneur'); } catch (e) {} }
+  else if (LGA.partieClient) lgaClientFinPartie();
+  if (!LGA.partieClient) { const el = document.getElementById('lgaInfo'); if (el) el.textContent = `👑 ${d.hote} est parti : ${moi ? 'tu deviens l\'hôte' : nouveau + ' devient l\'hôte'}. Reconnexion…`; }
+  if (moi) lgaDevenirHote(d); else lgaReconnecter(d);
+}
+function lgaReconnecter(d) {
+  const peer = LGA.peer, vieux = LGA.conn; LGA.conn = null; try { if (vieux) vieux.close(); } catch (e) {}
+  let essais = 0;
+  const tenter = () => {
+    if (LGA.mode !== 'invite' || LGA.migration !== d) return;
+    if (!peer || peer.destroyed) { LGA.migration = null; lgaMenu('La connexion a été perdue.'); return; }
+    if (essais++ > 45) { LGA.migration = null; lgaMenu('Impossible de rejoindre le nouvel hôte.'); return; }
+    let ok = false; const conn = peer.connect(LGA_PREFIXE + d.code, { reliable: true });
+    conn.on('open', () => { ok = true; LGA.conn = conn; lgaEnvoyer(conn, { t: 'hello', pseudo: LGA.pseudo, look: LGA.look, v: LGA_BUILD, retour: true }); });
+    conn.on('data', x => lgaInviteRecoit(x));
+    conn.on('close', () => { if (LGA.mode === 'invite' && LGA.conn === conn && !LGA.migration && !lgaMigrationAuto()) lgaMenu('L\'hôte a quitté la partie.'); });
+    setTimeout(() => { if (!ok && LGA.migration === d) { try { conn.close(); } catch (e) {} tenter(); } }, 1600);
+  };
+  setTimeout(tenter, 1400);
+}
+
+/* ----- le nouvel hôte ----- */
+function lgaDevenirHote(d) {
+  const monId = LGA.monId, vieux = LGA.conn; LGA.conn = null; try { if (vieux) vieux.close(); } catch (e) {}
+  { const p = LGA.peer; LGA.peer = null; try { if (p) p.destroy(); } catch (e) {} }
+  LGA.mode = 'hote'; LGA.code = d.code; LGA.conns = new Map(); LGA.vrais = d.vrais || LGA.vrais; if (d.bots !== undefined && d.bots !== null) LGA.bots = d.bots;
+  if (d.cfg) { try { Object.assign(LGJ_CFG, JSON.parse(d.cfg)); } catch (e) {} }
+  LGA.salle = d.salle.filter(j => !j.hote).map(j => j.id === monId ? { ...j, id: 'hote', hote: true, pseudo: LGA.pseudo, look: LGA.look } : { ...j, hote: false, attendu: true });
+  LGA.migreJeu = d.jeu ? { ...d.jeu, monId } : null; if (d.jeu) LGA.enPartie = true;
+  let essai = 0;
+  const go = () => {
+    if (LGA.mode !== 'hote' || LGA.migration !== d) return;
+    const peer = LGA.peer = new Peer(LGA_PREFIXE + LGA.code, lgaPeerOptions());
+    peer.on('open', () => { if (peer !== LGA.peer) return; lgaHoteBrancher(peer);
+      if (LGA.migreJeu) lgaReprendrePartie(); else { LGA.migration = null; lgaSalle(); lgaDiffuser(lgaMsgSalle()); setTimeout(lgaOublierAbsents, 15000); } });
+    peer.on('error', e => { if (peer !== LGA.peer) return;
+      if (e.type === 'unavailable-id' && essai++ < 45) { try { peer.destroy(); } catch (x) {} LGA.peer = null; setTimeout(go, 1500); return; } // l'ancien code n'est pas encore libéré
+      if (!peer.open) { LGA.migration = null; lgaMenu('Erreur de connexion : ' + (e.type || e.message)); } });
+  };
+  setTimeout(go, 700);
+}
+function lgaOublierAbsents() { if (LGA.mode !== 'hote') return; const n = LGA.salle.length; LGA.salle = LGA.salle.filter(j => !j.attendu); if (LGA.salle.length !== n) { lgaDiffuser(lgaMsgSalle()); lgaMajSalle(); } }
+function lgaRetour(conn, d) { // un joueur de la salle se reconnecte au nouvel hôte
+  const id = conn.peer, j = LGA.salle.find(q => q.id === id && q.attendu); if (!j) return false;
+  j.attendu = false; if (d.look) j.look = d.look; LGA.conns.set(id, conn);
+  lgaEnvoyer(conn, { t: 'bienvenue', id, pseudo: j.pseudo, code: LGA.code });
+  if (!LGA.enPartie) { lgaDiffuser(lgaMsgSalle()); lgaMajSalle(); }
+  return true;
+}
+function lgaReprendrePartie() { // on attend les joueurs (12 s au plus), puis la partie repart du début de la nuit / du jour
+  const J = LGA.migreJeu, t0 = performance.now();
+  if (LGJ.partie) { try { lgjMsg('', '👑 Tu es maintenant l\'hôte. On attend que les autres se reconnectent…', 'meneur'); } catch (e) {} }
+  const att = setInterval(() => {
+    if (LGA.mode !== 'hote' || LGA.migreJeu !== J) { clearInterval(att); return; }
+    if (LGA.salle.some(j => j.attendu) && performance.now() - t0 < 12000) return;
+    clearInterval(att); LGA.salle = LGA.salle.filter(j => !j.attendu); LGA.migreJeu = null; LGA.migration = null;
+    const ch = document.getElementById('lgjChat'); if (ch && !LGA.chatGarde) LGA.chatGarde = ch.innerHTML;
+    const G = JSON.parse(J.G, lgaReviver); G.rnd = lgjRng((Math.random() * 4294967296) >>> 0);
+    G.P.forEach(p => { if (!p.humain) return; if (p.peer === J.monId) { p.peer = null; return; }
+      if (!p.peer || !LGA.conns.has(p.peer)) { p.humain = false; p.peer = null; p.invite = true; } }); // l'ancien hôte (et ceux qui ne sont pas revenus) : un bot joue à leur place
+    if (LGJ.partie) LGJ.partie.stop = true; LGJ.partie = null; LGA.partieClient = false; LGA.clientG = null;
+    G.reprise = J.phase; lgaDemarrerPartie(G, J.phase);
+  }, 300);
+}
+
+/* ----- le visage du loup qui surgit à l'annonce d'une mort ----- */
+function lgaDessinLoup() { // un visage de loup-garou en pixel art (48 × 48), dessiné une fois
+  if (LGA.dessinLoup) return LGA.dessinLoup;
+  const N = 48, c = document.createElement('canvas'); c.width = N; c.height = N; const x = c.getContext('2d');
+  const poly = (col, pts) => { x.fillStyle = col; x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); };
+  const ell = (col, cx, cy, rx, ry) => { x.fillStyle = col; x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, 7); x.fill(); };
+  // la tête et le poil hérissé
+  poly('#16161e', [[3, 26], [6, 14], [5, 2], [15, 11], [24, 8], [33, 11], [43, 2], [42, 14], [45, 26], [47, 32], [41, 34], [43, 40], [35, 40], [30, 47], [18, 47], [13, 40], [5, 40], [7, 34], [1, 32]]);
+  poly('#2c2c38', [[7, 25], [9, 15], [8, 6], [16, 13], [24, 11], [32, 13], [40, 6], [39, 15], [41, 25], [38, 33], [24, 36], [10, 33]]);
+  poly('#5a2430', [[8, 7], [14, 13], [10, 16]]); poly('#5a2430', [[40, 7], [34, 13], [38, 16]]); // l'intérieur des oreilles
+  // le museau
+  poly('#4a4a58', [[17, 23], [24, 21], [31, 23], [33, 31], [24, 33], [15, 31]]);
+  poly('#3a3a46', [[17, 27], [21, 26], [20, 30]]); poly('#3a3a46', [[31, 27], [27, 26], [28, 30]]); // les rides du museau retroussé
+  ell('#08080c', 24, 26.5, 3.6, 2.2); ell('#3a3a46', 23, 25.8, 1, .6);
+  // les yeux qui brillent, sourcils froncés
+  poly('#0a0a10', [[9, 14], [20, 17], [20, 19], [9, 17]]); poly('#0a0a10', [[39, 14], [28, 17], [28, 19], [39, 17]]);
+  poly('#ffd23a', [[11, 18], [19, 19], [18, 22], [12, 21]]); poly('#ffd23a', [[37, 18], [29, 19], [30, 22], [36, 21]]);
+  x.fillStyle = '#e8281e'; x.fillRect(14, 18, 2, 4); x.fillRect(32, 18, 2, 4);
+  // la gueule ouverte et les crocs
+  poly('#2a0006', [[13, 32], [24, 34], [35, 32], [33, 43], [24, 46], [15, 43]]);
+  ell('#9a1a2c', 24, 41.5, 6, 3);
+  x.fillStyle = '#f4f0e6'; [[15, 32, 18, 32, 16, 38], [19, 33, 21, 33, 20, 36], [27, 33, 29, 33, 28, 36], [30, 32, 33, 32, 32, 38],
+    [16, 44, 19, 45, 17, 40], [29, 45, 32, 44, 31, 40], [21, 46, 23, 46, 22, 43], [25, 46, 27, 46, 26, 43]].forEach(([a, b, c2, d, e, f]) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c2, d); x.lineTo(e, f); x.closePath(); x.fill(); });
+  const im = x.getImageData(0, 0, N, N), D = im.data; for (let k = 3; k < D.length; k += 4) D[k] = D[k] > 110 ? 255 : 0; x.putImageData(im, 0, 0); // des bords nets (pixel art)
+  return (LGA.dessinLoup = c.toDataURL());
+}
+function lgaGrognement() { // un grognement sourd, fabriqué à la volée
+  try { const A = LGA.audio || (LGA.audio = new (window.AudioContext || window.webkitAudioContext)()); if (A.state === 'suspended') A.resume();
+    const t = A.currentTime, d = 1.1, n = A.createBuffer(1, A.sampleRate * d, A.sampleRate), b = n.getChannelData(0); let l = 0;
+    for (let k = 0; k < b.length; k++) { l = (l + .02 * (Math.random() * 2 - 1)) / 1.02; b[k] = l * 3.2; }
+    const src = A.createBufferSource(); src.buffer = n; const f = A.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
+    const g = A.createGain(), o = A.createOscillator(), og = A.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t); o.frequency.linearRampToValueAtTime(62, t + d); og.gain.value = .18;
+    const trem = A.createOscillator(), tg = A.createGain(); trem.frequency.value = 23; tg.gain.value = .35; trem.connect(tg); tg.connect(g.gain);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.55, t + .06); g.gain.linearRampToValueAtTime(.4, t + .6); g.gain.linearRampToValueAtTime(0, t + d);
+    src.connect(f); o.connect(og); og.connect(f); f.connect(g); g.connect(A.destination); [src, o, trem].forEach(s => { s.start(t); s.stop(t + d); });
+  } catch (e) {}
+}
+function lgaFrayeur() {
+  const old = document.getElementById('lgaFrayeur'); if (old) old.remove();
+  const fd = document.createElement('div'); fd.id = 'lgaFrayeur';
+  fd.style.cssText = 'position:fixed;inset:0;z-index:99995;pointer-events:none;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(140,0,10,.55) 0%,rgba(20,0,4,.85) 70%)';
+  const im = document.createElement('img'); im.src = lgaDessinLoup(); im.alt = '';
+  im.style.cssText = 'width:min(78vmin,620px);height:auto;image-rendering:pixelated;filter:drop-shadow(0 0 30px rgba(255,40,20,.6))';
+  fd.appendChild(im); document.body.appendChild(fd); lgaGrognement();
+  try {
+    im.animate([{ transform: 'scale(.15) rotate(-6deg)', opacity: 0 }, { transform: 'scale(1.18) rotate(3deg)', opacity: 1, offset: .14 }, { transform: 'scale(1.05) translate(-8px,4px) rotate(-2deg)', offset: .24 },
+      { transform: 'scale(1.1) translate(7px,-5px) rotate(2deg)', offset: .34 }, { transform: 'scale(1.06) translate(-4px,3px)', offset: .46 }, { transform: 'scale(1.08)', opacity: 1, offset: .72 }, { transform: 'scale(1.35)', opacity: 0 }], { duration: 1500, easing: 'ease-out' });
+    fd.animate([{ opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .7 }, { opacity: 0 }], { duration: 1500 });
+  } catch (e) {}
+  setTimeout(() => fd.remove(), 1500);
+}
+
+/* ----- le tableau des scores : d'abord le choix bots / vrais joueurs ----- */
+{ const sc0 = lgjScores;
+  lgjScores = function (retour) {
+    LGJ.ecran = 'scores';
+    const c = lgjCadre(lgjEntete('🏆 Tableau des scores', 'Quel tableau veux-tu voir ?', `<button id="lgaScRet" style="${lgjStyleBouton('#3a3e52', '#fff')}">◀ Retour</button>`) +
+      `<div style="flex:1;display:flex;align-items:center;justify-content:center;padding:16px"><div style="display:flex;flex-direction:column;gap:14px;width:min(380px,92vw)">
+        ${lgaBouton('🧑 Les vrais joueurs', 'lgaScVrais', '#ffd84a', '#1a1420', 'font-size:17px;padding:14px')}${lgaBouton('🤖 Les bots', 'lgaScBots', '#3a7ad8', '#fff', 'font-size:17px;padding:14px')}</div></div>`);
+    const f = c.querySelector('#lgjFermer'); if (f) f.onclick = retour || lgaMenu;
+    c.querySelector('#lgaScRet').onclick = retour || lgaMenu;
+    const voir = vrais => { const S = LGJ_SCORES, J = {};
+      Object.entries(S.joueurs || {}).forEach(([id, j]) => { const humain = String(id).startsWith('h_'); if (humain !== vrais) return;
+        const k = humain ? 'h:' + String(j.nom).toLowerCase() : id, a = J[k]; // un vrai joueur change d'identifiant à chaque partie : on le reconnaît à son pseudo
+        if (!a) { J[k] = JSON.parse(JSON.stringify(j)); return; } a.parties += j.parties; a.victoires += j.victoires;
+        Object.entries(j.roles || {}).forEach(([r, x]) => { const y = a.roles[r] = a.roles[r] || { j: 0, v: 0 }; y.j += x.j; y.v += x.v; }); });
+      LGJ_SCORES = { ...S, joueurs: J };
+      try { sc0(() => lgjScores(retour)); } finally { LGJ_SCORES = S; }
+      const t = [...document.querySelectorAll('#lgjBox *')].find(e => e.childElementCount === 0 && e.textContent.trim() === '🏆 Tableau des scores'); if (t) t.textContent = vrais ? '🏆 Scores des vrais joueurs' : '🏆 Scores des bots';
+    };
+    c.querySelector('#lgaScVrais').onclick = () => voir(true); c.querySelector('#lgaScBots').onclick = () => voir(false);
+  }; }
+
+/* une partie arrêtée (retour à la salle, changement d'hôte) n'est pas une erreur */
+addEventListener('unhandledrejection', e => { if (e.reason === 'stop') e.preventDefault(); });
+addEventListener('error', e => { if (e.error === 'stop') e.preventDefault(); });
+
+/* ----- version téléphone : l'écran se réorganise en colonne quand il est étroit ----- */
+(function lgaTelephone() {
+  const st = document.createElement('style'); st.id = 'lgaTelCss';
+  st.textContent = `
+@media (max-width: 820px) {
+  html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+  #lgjBox [style*="display:flex"] { flex-wrap: wrap !important; }
+  #lgjBox [style*="min-width:"] { min-width: 0 !important; }
+  #lgjBox [style*="padding-right:330px"] { padding-right: 10px !important; padding-top: 52px !important; }
+  #lgjBox button { touch-action: manipulation; }
+  #lgjBox input, #lgjBox select, #lgjBox textarea { font-size: 16px !important; } /* pas de zoom automatique sur iPhone */
+  #lgaCode { top: 6px !important; right: 6px !important; padding: 4px 8px !important; font-size: 12px !important; }
+  #lgaCode span { font-size: 16px !important; }
+  #lgaEmo { flex-direction: row !important; flex-wrap: wrap !important; }
+  /* l'écran de jeu : la table en haut, la carte, le chat et les actions en dessous */
+  #lgjBox div:has(> div > #lgjCv) { flex-direction: column !important; flex-wrap: nowrap !important; }
+  #lgjBox div:has(> #lgjCv) { flex: none !important; height: 41vh; height: 41dvh; }
+  #lgjBox div:has(> #lgjCarte) { width: 100% !important; flex: 1 !important; min-height: 0 !important; border-left: 0 !important; border-top: 4px solid #2a1a1e; flex-wrap: nowrap !important; }
+  #lgjBox div:has(> #lgjChat) { flex-wrap: nowrap !important; }
+  #lgjCarte { max-height: 19vh; overflow-y: auto; font-size: 12px; padding: 6px 10px !important; }
+  #lgjChat { font-size: 14px !important; padding: 6px 9px !important; }
+  #lgjAction { padding: 6px 9px !important; font-size: 13px; }
+  #lgjAction button { padding: 7px 10px !important; font-size: 13px !important; margin: 3px 2px; }
+  #lgjBox div:has(> #lgjIn) { flex-wrap: nowrap !important; padding: 6px 8px !important; }
+  #lgjIn { min-width: 0; }
+  #lgjBox div:has(> #lgjPhase) { min-width: 150px; }
+  #lgjPhase { font-size: 14px !important; }
+  #lgjBox div:has(> #lgjQuit) { gap: 4px !important; }
+  #lgjBox div:has(> #lgjQuit) button { font-size: 11px !important; padding: 4px 7px !important; }
+  #lgjMinTxt { width: auto !important; }
+  #lgaEmoJ button { font-size: 13px !important; padding: 0 3px !important; }
+  #lgjFin { padding: 10px !important; }
+  #lgjCarteVoile > * { max-width: 92vw; }
+}`;
+  document.head.appendChild(st);
+})();
+
+/* ----- un texte net : les tables sont dessinées à la taille réelle de l'écran (et non agrandies) ----- */
+function lgaNet(cv, W, H) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, aff = Math.min(r.width / W, r.height / H) || 1;
+  const k = Math.max(1, Math.min(3, Math.ceil(aff * dpr * 4) / 4));
+  if (cv.k !== k || cv.width !== Math.round(W * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); cv.k = k; cv.lw = W; cv.lh = H; }
+  const x = cv.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.imageSmoothingEnabled = false; return x;
+}
 
 lgaDemarrer();
 </script>
